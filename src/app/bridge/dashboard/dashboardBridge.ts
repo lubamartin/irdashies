@@ -10,6 +10,7 @@ import { app, ipcMain } from 'electron';
 import { onDashboardUpdated } from '../../storage/dashboardEvents';
 import {
   getDriverTagSettings,
+  normalizeDriverTagSettings,
   saveDriverTagSettings,
 } from '../../storage/driverTagSettings';
 import {
@@ -152,7 +153,12 @@ const mergeDriverTagsIntoLayout = (
   };
 };
 
-// Store callbacks for dashboard updates
+const getEditableDriverTagSettings = () =>
+  getDriverTagSettings() ??
+  normalizeDriverTagSettings(
+    getDashboard(getCurrentProfileId())?.generalSettings?.driverTagSettings
+  );
+
 const dashboardUpdateCallbacks = new Set<DashboardUpdateListener>();
 const demoModeCallbacks = new Set<(isDemoMode: boolean) => void>();
 
@@ -214,14 +220,12 @@ export const dashboardBridge: DashboardBridge = {
     );
   },
   getDashboardForProfile: async (profileId: string) => {
-    // Check if profile exists first
     const profile = getProfile(profileId);
     if (!profile) {
       logger.info('[dashboardBridge] Profile not found:', profileId);
       return null;
     }
 
-    // Normalize and persist stored dashboards; create a default if missing.
     const dashboard = getOrCreateDefaultDashboardForProfile(profileId);
 
     return mergeDriverTagsIntoLayout(dashboard, getDriverTagSettings());
@@ -235,7 +239,6 @@ export const dashboardBridge: DashboardBridge = {
   setAnalyticsOptOut: async (optOut: boolean) => {
     setAnalyticsOptOutStorage(optOut);
   },
-  // Profile management
   listProfiles: async () => {
     return listProfiles();
   },
@@ -289,10 +292,10 @@ export const dashboardBridge: DashboardBridge = {
     });
   },
   getDriverTagSettings: async () => {
-    return getDriverTagSettings();
+    return getEditableDriverTagSettings();
   },
   saveDriverTagSettings: async (settings: DriverTagSettings) => {
-    saveDriverTagSettings(settings);
+    await saveDriverTagSettings(settings);
   },
   openWidgetSettings: async () => {
     // Not used by component server
@@ -327,7 +330,6 @@ export async function publishDashboardUpdates(
       profileId,
       saveId
     );
-    // Notify component server bridge subscribers
     dashboardUpdateCallbacks.forEach((callback) => {
       try {
         callback(merged, profileId, saveId);
@@ -364,11 +366,11 @@ export async function publishDashboardUpdates(
     const showBanner = getShowProfileBannerStorage();
     const HIDE_MS = 120; // let the renderer hide before we resize
     const SETTLE_MS = 80; // let the new layout settle before revealing
-    overlayManager.publishMessage('profileTransition', { hidden: true, name });
+    overlayManager.publishProfileTransition({ hidden: true, name });
     hideTimer = setTimeout(() => {
       applyDashboard(merged, profileId, saveId);
       settleTimer = setTimeout(() => {
-        overlayManager.publishMessage('profileTransition', {
+        overlayManager.publishProfileTransition({
           hidden: false,
           name,
           showBanner,
@@ -404,7 +406,6 @@ export async function publishDashboardUpdates(
         writeData('dashboards', existingDashboards);
         // Create windows for any new displays the widget may have been dragged to
         overlayManager.ensureDisplayWindows(dashboard);
-        // Still notify renderer of the update
         overlayManager.publishMessage(
           'dashboardUpdated',
           dashboard,
@@ -581,7 +582,6 @@ export async function publishDashboardUpdates(
     setShowProfileBannerStorage(enabled)
   );
 
-  // Profile management IPC handlers
   ipcMain.handle('listProfiles', () => {
     return listProfiles();
   });
@@ -631,11 +631,9 @@ export async function publishDashboardUpdates(
     return getProfile(currentProfileId);
   });
 
-  ipcMain.handle('getDashboardForProfile', async (_, profileId: string) => {
-    const dashboard = await dashboardBridge.getDashboardForProfile(profileId);
-    if (!dashboard) return dashboard;
-    return mergeDriverTagsIntoLayout(dashboard, getDriverTagSettings());
-  });
+  ipcMain.handle('getDashboardForProfile', (_, profileId: string) =>
+    dashboardBridge.getDashboardForProfile(profileId)
+  );
 
   ipcMain.handle(
     'updateProfileTheme',
@@ -646,7 +644,6 @@ export async function publishDashboardUpdates(
     ) => {
       updateProfileTheme(profileId, themeSettings);
 
-      // If updating the current profile, force refresh overlays
       const currentProfileId = getCurrentProfileId();
       if (profileId === currentProfileId) {
         const dashboard = getDashboard(profileId);
@@ -735,39 +732,42 @@ export async function publishDashboardUpdates(
   });
 
   ipcMain.handle('getDriverTagSettings', () => {
-    return getDriverTagSettings();
+    return getEditableDriverTagSettings();
   });
 
-  ipcMain.handle('saveDriverTagSettings', (_, settings: DriverTagSettings) => {
-    saveDriverTagSettings(settings);
+  ipcMain.handle(
+    'saveDriverTagSettings',
+    async (_, settings: DriverTagSettings) => {
+      await saveDriverTagSettings(settings);
 
-    // Refresh Electron overlay windows (active profile only)
-    const currentProfileId = getCurrentProfileId();
-    const currentDashboard = getDashboard(currentProfileId);
-    if (currentDashboard) {
-      const merged = mergeDriverTagsIntoLayout(currentDashboard, settings);
-      overlayManager.publishMessage(
-        'dashboardUpdated',
-        merged,
-        currentProfileId
-      );
-    }
+      // Refresh Electron overlay windows (active profile only)
+      const currentProfileId = getCurrentProfileId();
+      const currentDashboard = getDashboard(currentProfileId);
+      if (currentDashboard) {
+        const merged = mergeDriverTagsIntoLayout(currentDashboard, settings);
+        overlayManager.publishMessage(
+          'dashboardUpdated',
+          merged,
+          currentProfileId
+        );
+      }
 
-    // Notify all profiles' browser views (e.g. OBS stream overlays).
-    // Driver tag settings are global, so every profile's view needs refreshing.
-    listProfiles().forEach((profile) => {
-      const dashboard = getDashboard(profile.id);
-      if (!dashboard) return;
-      const merged = mergeDriverTagsIntoLayout(dashboard, settings);
-      dashboardUpdateCallbacks.forEach((callback) => {
-        try {
-          callback(merged, profile.id);
-        } catch {
-          // ignore
-        }
+      // Notify all profiles' browser views (e.g. OBS stream overlays).
+      // Driver tag settings are global, so every profile's view needs refreshing.
+      listProfiles().forEach((profile) => {
+        const dashboard = getDashboard(profile.id);
+        if (!dashboard) return;
+        const merged = mergeDriverTagsIntoLayout(dashboard, settings);
+        dashboardUpdateCallbacks.forEach((callback) => {
+          try {
+            callback(merged, profile.id);
+          } catch {
+            // ignore
+          }
+        });
       });
-    });
-  });
+    }
+  );
 }
 
 /**

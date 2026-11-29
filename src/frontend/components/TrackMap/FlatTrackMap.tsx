@@ -3,7 +3,7 @@ import { useFlatTrackMapSettings } from './hooks/useFlatTrackMapSettings';
 import { useHighlightColor } from './hooks/useHighlightColor';
 import { useTrackId } from './hooks/useTrackId';
 import { FlatTrackMapCanvas } from './FlatTrackMapCanvas';
-import { useTrackDrawing } from '@irdashies/domain/track';
+import { useSessionTrackDrawing } from '@irdashies/domain/track';
 import {
   useSessionVisibility,
   useSessionStore,
@@ -28,7 +28,7 @@ export const FlatTrackMap = ({ embedded = false }: { embedded?: boolean }) => {
   const lmuTrackMap = useSessionStore((state) => state.session?.LmuTrackMap);
 
   const sessionVisible = useSessionVisibility(settings?.sessionVisibility);
-  const loadedDrawing = useTrackDrawing(
+  const loadedDrawing = useSessionTrackDrawing(
     !lmuTrackMap &&
       sessionVisible &&
       (!settings?.showOnlyWhenOnTrack || isOnTrack)
@@ -39,13 +39,12 @@ export const FlatTrackMap = ({ embedded = false }: { embedded?: boolean }) => {
 
   if (!sessionVisible) return <></>;
 
-  // Hide if showOnlyWhenOnTrack is enabled and player is not on track
   if (settings?.showOnlyWhenOnTrack && !isOnTrack) {
     return <></>;
   }
 
   // Session-provided LMU drawings can render without a resolved track ID.
-  if (!trackDrawing) {
+  if (!trackDrawing || (!trackId && !lmuTrackMap)) {
     return debug ? (
       <div className="w-full h-full flex items-center justify-center text-white">
         <p>No track data available</p>

@@ -72,12 +72,10 @@ export const PitlaneHelper = () => {
     return <PitlaneHelperDisplay {...demoData} config={config} />;
   }
 
-  // Don't render if not visible
   if (!isVisible || !isSessionVisible) {
     return null;
   }
 
-  // Determine which speed unit to display based on user setting
   const speedUnit = config?.speedUnit ?? 'auto';
   const displayKph =
     speedUnit === 'km/h' || (speedUnit === 'auto' && (displayUnits ?? 0) === 1);
@@ -95,7 +93,6 @@ export const PitlaneHelper = () => {
   const showEarlyPitboxWarning =
     config.enableEarlyPitboxWarning && onPitRoad && position.isEarlyPitbox;
 
-  // Determine if we should show the pit exit inputs based on distance
   const atPitbox = Math.abs(position.distanceToPit) < 10;
   const afterPitbox = position.distanceToPit < -10;
   const shouldShowInputs =
@@ -141,12 +138,10 @@ const PitlaneHelperDisplay = ({
   surface,
   config,
 }: PitlaneHelperDisplayProps) => {
-  // Don't render if not visible
   if (!isVisible) {
     return null;
   }
 
-  // Determine which speed unit to display based on user setting
   // Demo mode doesn't have telemetry, so 'auto' falls back to km/h (iRacing default)
   const speedUnit = config?.speedUnit ?? 'auto';
   const displayKph = speedUnit !== 'mph';
@@ -162,7 +157,6 @@ const PitlaneHelperDisplay = ({
     isTeamRaceWarning: limiterWarning.isTeamRaceWarning,
   };
 
-  // Determine if we should show the pit exit inputs based on distance
   const atPitbox = Math.abs(position.distanceToPit) < 10;
   const afterPitbox = position.distanceToPit < -10;
   const shouldShowInputs =
@@ -222,7 +216,6 @@ export const PitlaneHelperBody = ({
           ['--bg-opacity' as string]: `${config.background.opacity ?? 0}%`,
         }}
       >
-        {/* Row 1: Speed delta */}
         {config.showSpeedSummary && (
           <div
             className={[
@@ -297,7 +290,6 @@ export const PitlaneHelperBody = ({
           </div>
         )}
 
-        {/* Row 2: Speed & Pitbox Progress */}
         {(config.showProgressBar ||
           (config.showSpeedBar && speed.hasLimit)) && (
           <div
@@ -310,7 +302,6 @@ export const PitlaneHelperBody = ({
                 : 'flex-col'
             }`}
           >
-            {/* 2b. SPEED BAR SECTION */}
             {config.showSpeedBar && speed.hasLimit && (
               <div
                 className={`h-full ${
@@ -330,7 +321,6 @@ export const PitlaneHelperBody = ({
               </div>
             )}
 
-            {/* 2a. PROGRESS BAR SECTION */}
             {config.showProgressBar && (
               <div
                 className={`flex gap-3 h-full ${
@@ -344,7 +334,6 @@ export const PitlaneHelperBody = ({
                       : 'w-full flex-col flex-1'
                 }`}
               >
-                {/* Pit Entry */}
                 {!onPitRoad &&
                   position.distanceToPitEntry > 0 &&
                   position.distanceToPitEntry <= config.approachDistance && (
@@ -360,7 +349,6 @@ export const PitlaneHelperBody = ({
                     />
                   )}
 
-                {/* Pit Box / Past Box */}
                 {onPitRoad &&
                   (position.distanceToPit >= 0 ||
                     (config.showPastPitBox && position.distanceToPit < 0)) && (
@@ -379,7 +367,6 @@ export const PitlaneHelperBody = ({
                     />
                   )}
 
-                {/* Pit Exit */}
                 {onPitRoad &&
                   position.distanceToPit < -5 &&
                   position.distanceToPitExit > 0 &&
@@ -397,7 +384,6 @@ export const PitlaneHelperBody = ({
           </div>
         )}
 
-        {/* Row 3: Inputs */}
         {config.showPitExitInputs && (
           <div className="flex gap-3 w-full flex-1">
             {shouldShowInputs && (
@@ -410,7 +396,6 @@ export const PitlaneHelperBody = ({
         )}
       </div>
 
-      {/* Status & warning badges */}
       {((onPitRoad && Math.abs(position.distanceToPit) < 5) ||
         (inBlendZone && position.distanceToPitEntry === 0) ||
         limiterWarning.showWarning ||

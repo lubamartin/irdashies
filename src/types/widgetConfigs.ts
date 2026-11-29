@@ -651,7 +651,7 @@ export interface RadarConfig {
   showCarNumbers: boolean;
   /** Draw the road under the cars. */
   showTrackMap: boolean;
-  /** Drawn road width in metres; the drawings carry no width. */
+  /** Drawn road width in metres wherever the real road edges are not known. */
   trackWidth: number;
   /** Road opacity, 0-100. */
   mapOpacity: number;
@@ -1406,6 +1406,12 @@ export type BroadcastPage =
 export type BroadcastHeaderClock =
   'session' | 'session-track' | 'session-local' | 'laps-time';
 
+export interface ExcludedCar {
+  carId: number;
+  name: string;
+  model?: string;
+}
+
 /** TV-style leaderboard and focus-car card, meant for OBS capture. */
 export interface BroadcastConfig {
   theme: BroadcastTheme;
@@ -1442,6 +1448,7 @@ export interface BroadcastConfig {
   phaseScreens: boolean;
   driverNameFormat: NameFormat;
   sessionVisibility: SessionVisibilitySettings;
+  excludedCars: ExcludedCar[];
 }
 
 export type BroadcastWidgetSettings = BaseWidgetSettings<BroadcastConfig>;
@@ -1562,6 +1569,9 @@ export interface DamageConfig {
   showOnlyWhenDamaged: boolean;
   showIntegrity: boolean;
   showStats: boolean;
+  showTyreWear: boolean;
+  showCornerBadges: boolean;
+  showCornerPct: boolean;
   sessionVisibility: SessionVisibilitySettings;
 }
 

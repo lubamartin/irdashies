@@ -1,3 +1,4 @@
+import { nonnegativeCarReading, wheelCompoundsFor } from './carReadings';
 import { useMemo } from 'react';
 import {
   useStandingsSelector,
@@ -6,7 +7,6 @@ import {
   useSessionDrivers,
   useSessionIsOfficial,
   useCurrentSessionType,
-  useCarLap,
   useFocusCarIdx,
   useDriverCarIdx,
   useSessionPositions,
@@ -14,7 +14,7 @@ import {
 } from '@irdashies/context';
 
 import {
-  Standings,
+  type Standings,
   augmentStandingsWithIRating,
   augmentStandingsWithDriverRankGain,
   standingsHaveLmuDriverRanks,
@@ -66,7 +66,6 @@ export const useDriverPositions = () => {
   const prevCarTrackSurface =
     snapshot?.previousCarTrackSurface ?? EMPTY_OPTIONAL_NUMBERS;
   const lastPitLap = snapshot?.lastPitLap ?? EMPTY_OPTIONAL_NUMBERS;
-  const lastLap = useCarLap();
   const carIdxLapDstPct = snapshot?.carIdxLapDistPct ?? EMPTY_NUMBERS;
 
   const positions = useMemo(() => {
@@ -77,7 +76,7 @@ export const useDriverPositions = () => {
         classPosition: carIdxClassPosition[carIdx],
         delta: carIdxF2Time[carIdx], // only to leader currently, need to handle non-race sessions
         bestLap: carIdxBestLap[carIdx],
-        lastLap: lastLap[carIdx] ?? -1,
+        lastLap: carIdxLapNum[carIdx] ?? -1,
         lastLapTime: carIdxLastLapTime[carIdx] ?? -1,
         lapNum: carIdxLapNum[carIdx],
         lapDstPct: carIdxLapDstPct[carIdx] ?? 0,
@@ -91,7 +90,6 @@ export const useDriverPositions = () => {
     carIdxClassPosition,
     carIdxBestLap,
     carIdxLastLapTime,
-    lastLap,
     carIdxF2Time,
     carIdxLapNum,
     carIdxLapDstPct,
@@ -132,41 +130,6 @@ export const useDrivers = () => {
 };
 
 /**
- * One car's four wheel compounds, or undefined when the sim reports one.
- *
- * Mirrors the helper in createStandings, which the other standings path uses.
- * Undefined rather than four copies of a single value, so the renderer can
- * tell "no per-wheel data" from "all four match".
- */
-const wheelCompoundsFor = (
-  flat: readonly number[],
-  carIdx: number
-): number[] | undefined => {
-  if (flat.length === 0) return undefined;
-  const base = carIdx * 4;
-  if (base + 4 > flat.length) return undefined;
-  return [flat[base], flat[base + 1], flat[base + 2], flat[base + 3]];
-};
-
-/** One car's remaining budget, or undefined where there is no reading. */
-const energyFor = (
-  energy: readonly number[],
-  carIdx: number
-): number | undefined => {
-  const value = energy[carIdx];
-  return typeof value === 'number' && value >= 0 ? value : undefined;
-};
-
-/** One car's track-limits points, or undefined where there is no reading. */
-const trackLimitsFor = (
-  points: readonly number[],
-  carIdx: number
-): number | undefined => {
-  const value = points[carIdx];
-  return typeof value === 'number' && value >= 0 ? value : undefined;
-};
-
-/**
  * Each car's state from the standings snapshot -- pit road, tyres, penalties,
  * finish status and session flags -- one entry per car slot.
  */
@@ -197,8 +160,11 @@ export const useCarState = () => {
           onPitRoad: carIdxOnPitRoad[index],
           tireCompound: carIdxTireCompound[index],
           wheelCompounds: wheelCompoundsFor(carIdxWheelCompounds, index),
-          trackLimitsPoints: trackLimitsFor(carIdxTrackLimitsPoints, index),
-          energyRemaining: energyFor(carIdxEnergyRemaining, index),
+          trackLimitsPoints: nonnegativeCarReading(
+            carIdxTrackLimitsPoints,
+            index
+          ),
+          energyRemaining: nonnegativeCarReading(carIdxEnergyRemaining, index),
           penalties: carIdxPenalties[index] ?? 0,
           penaltyKind: lmuPenaltyKindFromCode(carIdxPenaltyKind[index]),
           penaltySeconds: carIdxPenaltySeconds[index],
@@ -270,7 +236,6 @@ export const useDriverStandings = () => {
   const driverStandings: Standings[] = useMemo(
     () =>
       measureStandingsRebuild('relative', drivers.length, () => {
-        // Create Map lookups for O(1) access instead of O(n) find() calls
         const driverPositionsByCarIdx = new Map(
           driverPositions.map((pos) => [pos.carIdx, pos])
         );

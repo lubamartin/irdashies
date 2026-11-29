@@ -11,6 +11,7 @@ import { SettingsTabBar } from '../components/SettingsTabBar';
 import { SortableList } from '../../SortableList';
 import { DraggableSettingItem } from '../components/DraggableSettingItem';
 import { BadgeFormatPreview } from '../components/BadgeFormatPreview';
+import { RELATIVE_BADGE_FORMATS } from '../components/badgeFormats';
 import { FormatSelect } from '../components/FormatSelect';
 import { LmuBadgeFormatPreview } from '../components/LmuBadgeFormatPreview';
 import {
@@ -18,7 +19,7 @@ import {
   type LmuBadgeFormat,
   type RelativeBadgeFormat,
 } from '@irdashies/types';
-import { DEFAULT_SESSION_BAR_DISPLAY_ORDER } from '../sessionBarConstants';
+import { DEFAULT_SESSION_BAR_DISPLAY_ORDER } from '@irdashies/types';
 import { SessionVisibility } from '../components/SessionVisibility';
 import { DriverNamePreview } from '../components/DriverNamePreview';
 import { SettingDivider } from '../components/SettingDivider';
@@ -39,28 +40,6 @@ interface SortableSetting {
   configKey: keyof RelativeWidgetSettings['config'];
   hasSubSetting?: boolean;
 }
-
-/**
- * The iRacing rating formats Relative supports, in the order the dropdown
- * lists them.
- *
- * Checked against RelativeBadgeFormat, which leaves out
- * `rating-only-color-rating-bw`: Standings offers that one, Relative cannot
- * draw it, and a stored value outside the type is not normalised away.
- */
-const IRACING_BADGE_FORMATS = [
-  'license-color-fullrating-combo',
-  'fullrating-color-no-license',
-  'rating-color-no-license',
-  'license-color-fullrating-bw',
-  'license-color-rating-bw',
-  'license-color-rating-bw-no-license',
-  'license-bw-rating-bw',
-  'rating-only-bw-rating-bw',
-  'license-bw-rating-bw-no-license',
-  'rating-bw-no-license',
-  'fullrating-bw-no-license',
-] as const satisfies readonly RelativeBadgeFormat[];
 
 const sortableSettings: SortableSetting[] = [
   { id: 'position', label: 'Position', configKey: 'position' },
@@ -184,7 +163,7 @@ const DisplaySettingsList = ({
                       (configValue as { badgeFormat: RelativeBadgeFormat })
                         .badgeFormat
                     }
-                    options={IRACING_BADGE_FORMATS}
+                    options={RELATIVE_BADGE_FORMATS}
                     renderOption={(format) => (
                       <BadgeFormatPreview format={format} />
                     )}
@@ -422,7 +401,6 @@ export const RelativeSettings = () => {
             onChange={handleConfigChange}
           >
             <div className="space-y-4">
-              {/* Tabs */}
               <SettingsTabBar>
                 <TabButton
                   id="display"
@@ -469,7 +447,6 @@ export const RelativeSettings = () => {
               </SettingsTabBar>
 
               <div>
-                {/* DISPLAY TAB */}
                 {activeTab === 'display' && (
                   <>
                     <SettingsSection title="Display" scaleWidgetId="relative">
@@ -497,7 +474,6 @@ export const RelativeSettings = () => {
                   </>
                 )}
 
-                {/* OPTIONS TAB */}
                 {activeTab === 'options' && (
                   <>
                     <SettingsSection title="Driver Standings">
@@ -533,7 +509,6 @@ export const RelativeSettings = () => {
                   </>
                 )}
 
-                {/* HEADER TAB */}
                 {activeTab === 'header' && (
                   <SettingsSection title="Header Bar">
                     <SettingProp path="headerBar.enabled" />
@@ -605,7 +580,6 @@ export const RelativeSettings = () => {
                   </SettingsSection>
                 )}
 
-                {/* FOOTER TAB */}
                 {activeTab === 'footer' && (
                   <SettingsSection title="Footer Bar">
                     <SettingProp path="footerBar.enabled" />
@@ -677,7 +651,6 @@ export const RelativeSettings = () => {
                   </SettingsSection>
                 )}
 
-                {/* STYLING TAB */}
                 {activeTab === 'styling' && (
                   <div className="space-y-5">
                     <SettingsSection title="Driver Position">
@@ -703,7 +676,6 @@ export const RelativeSettings = () => {
                   </div>
                 )}
 
-                {/* VISIBILITY TAB */}
                 {activeTab === 'visibility' && (
                   <SettingsSection title="Session Visibility">
                     <SessionVisibility

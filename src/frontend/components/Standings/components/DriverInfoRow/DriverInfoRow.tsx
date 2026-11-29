@@ -95,9 +95,9 @@ interface DriverRowInfoProps {
    */
   hiddenColumns?: ReadonlySet<string>;
   /** Whether the running sim has an iRacing-style licence and rating. */
-  hasDriverRatings?: boolean;
+  hasDriverRatings: boolean;
   /** Whether the sim drives this entry rather than a person. */
-  isAI?: boolean;
+  isAI: boolean | undefined;
   config?: RelativeWidgetSettings['config'] | StandingsWidgetSettings['config'];
   lastPitLap?: number;
   lastLap?: number;
@@ -108,7 +108,6 @@ interface DriverRowInfoProps {
   pitExitAfterSF?: boolean;
   highlightColor?: number;
   dnf: boolean;
-  /** LMU pit request still on track. */
   pitRequested?: boolean;
   repair: boolean;
   penalty: boolean;

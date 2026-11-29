@@ -93,6 +93,7 @@ export function exposeBridge() {
           typeof status.newerVersionAvailable === 'boolean' &&
           typeof status.checkingLatest === 'boolean' &&
           typeof status.latestCheckFailed === 'boolean' &&
+          typeof status.restartNotice === 'boolean' &&
           status.phase &&
           APP_UPDATE_PHASES.includes(status.phase)
         ) {
@@ -103,7 +104,7 @@ export function exposeBridge() {
     checkLatest: () => ipcRenderer.invoke('appUpdates:checkLatest'),
     setAutoUpdate: (enabled) =>
       ipcRenderer.invoke('appUpdates:setAutoUpdate', enabled),
-    install: () => ipcRenderer.invoke('appUpdates:install'),
+    install: (action) => ipcRenderer.invoke('appUpdates:install', action),
   });
   defineBridge<TapeReplayBridge>('tapeReplayBridge', {
     getStatus: () => ipcRenderer.invoke('tapeReplay:status'),
@@ -406,7 +407,6 @@ export function exposeBridge() {
     setShowProfileBanner: (enabled: boolean) => {
       return ipcRenderer.invoke('setShowProfileBanner', enabled);
     },
-    // Profile management
     listProfiles: () => {
       return ipcRenderer.invoke('listProfiles');
     },

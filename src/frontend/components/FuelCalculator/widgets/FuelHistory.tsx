@@ -5,7 +5,7 @@ import {
   useDashboard,
   useFuelStore,
 } from '@irdashies/context';
-import { formatFuel } from '../fuelCalculations';
+import { formatFuel } from '@irdashies/domain/units/fuel';
 import { demoFuelHistory, getDemoFuelGraph } from '../demoData';
 import { useDemoFrame } from '@irdashies/utils/useDemoFrame';
 import {
