@@ -348,8 +348,8 @@ describe('RadarProcessor', () => {
       LmuCarIdxRelativeLongitudinal: { value: [0, 12] },
     } as unknown as Telemetry);
 
-    expect(processor.snapshot().cars).toEqual([
-      expect.objectContaining({ carIdx: 1, dist: 12, lateralM: 4 }),
+    expect(processor.snapshot().cars).toMatchObject([
+      { carIdx: 1, dist: 12, lateralM: -4, laneSource: 'world' },
     ]);
   });
 
@@ -366,13 +366,11 @@ describe('RadarProcessor', () => {
       LmuCarIdxRelativeLongitudinal: { value: [20, 0, 2] },
     } as unknown as Telemetry);
 
-    expect(processor.snapshot().cars).toEqual([
-      expect.objectContaining({
-        carIdx: 2,
-        dist: expect.closeTo(8),
-        lateralM: undefined,
-      }),
-    ]);
+    const [car] = processor.snapshot().cars;
+    expect(car.carIdx).toBe(2);
+    expect(car.dist).toBeCloseTo(8);
+    expect(car.lateralM).toBeUndefined();
+    expect(car.laneSource).toBe('none');
   });
 
   it('puts a car the spotter calls alongside in its lane', () => {

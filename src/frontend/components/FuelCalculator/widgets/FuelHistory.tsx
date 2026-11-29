@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useCallback, useMemo, useRef } from 'react';
 import type { FuelCalculatorSettings, FuelCalculation } from '../types';
 import {
   MAX_LAP_HISTORY,
@@ -122,21 +122,13 @@ export const FuelHistory: React.FC<FuelCalculatorWidgetProps> = ({
     } as ConsumptionGraphData;
   }, [lapHistory, fuelHistoryType]);
 
-  // Stable `at` identities — changing deps would reset useDemoFrame's clock.
-  const tableOpts = useRef({
-    count: tableLapCount,
-    sessionNum: currentSessionNum,
-  });
-  tableOpts.current = { count: tableLapCount, sessionNum: currentSessionNum };
   const graphOpts = useRef({ line: fuelHistoryType === 'line' });
   graphOpts.current = { line: fuelHistoryType === 'line' };
-  const demoTableAt = useRef((elapsedSec: number) =>
-    demoFuelHistory(
-      tableOpts.current.count,
-      tableOpts.current.sessionNum,
-      elapsedSec
-    )
-  ).current;
+  const demoTableAt = useCallback(
+    (elapsedSec: number) =>
+      demoFuelHistory(tableLapCount, currentSessionNum, elapsedSec),
+    [tableLapCount, currentSessionNum]
+  );
   const demoGraphAt = useRef((elapsedSec: number) =>
     getDemoFuelGraph(elapsedSec, graphOpts.current.line ? 30 : 15)
   ).current;

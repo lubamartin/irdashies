@@ -170,10 +170,7 @@ export const useCarState = () => {
           penaltySeconds: carIdxPenaltySeconds[index],
           finishState,
           pitRequested: lmuPitRequested(carIdxPitState[index]),
-          dnf:
-            !!((carIdxSessionFlags[index] ?? 0) & GlobalFlags.Disqualify) ||
-            finishState === 'DNF' ||
-            finishState === 'DQ',
+          dnf: !!((carIdxSessionFlags[index] ?? 0) & GlobalFlags.Disqualify),
           repair: !!((carIdxSessionFlags[index] ?? 0) & GlobalFlags.Repair),
           penalty: !!((carIdxSessionFlags[index] ?? 0) & GlobalFlags.Black),
           slowdown: !!((carIdxSessionFlags[index] ?? 0) & GlobalFlags.Furled),
