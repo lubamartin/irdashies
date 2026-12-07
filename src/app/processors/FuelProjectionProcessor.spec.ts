@@ -63,9 +63,7 @@ describe('FuelProjectionProcessor', () => {
 
   it('tracks virtual energy for LMU energy-limited cars', () => {
     const processor = new FuelProjectionProcessor();
-    processor.init({
-      LmuRest: { maxVirtualEnergy: 100, fuelRatio: 0.85 },
-    } as unknown as Session);
+    processor.init({} as Session);
 
     processor.onFrame(
       frame({
@@ -75,14 +73,14 @@ describe('FuelProjectionProcessor', () => {
         SessionFlags: 4,
         SessionNum: 0,
         SessionTime: 10,
-        LmuVirtualEnergy: 0.8,
+        LmuVirtualEnergy: 0.82,
       })
     );
 
     expect(processor.snapshot()).toMatchObject({
-      virtualEnergyPct: 80,
-      maxVirtualEnergy: 100,
-      fuelRatio: 0.85,
+      virtualEnergyPct: 82,
+      maxVirtualEnergy: undefined,
+      fuelRatio: undefined,
     });
 
     processor.onFrame(

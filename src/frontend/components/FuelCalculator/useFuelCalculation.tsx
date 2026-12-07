@@ -955,9 +955,12 @@ export function useFuelCalculation(
     if (fuelTankCapacity > 0 && trendAdjustedConsumption > 0) {
       lapsPerStint = fuelTankCapacity / trendAdjustedConsumption;
       if (useEnergyBudget) {
+        // maxVirtualEnergy is a raw energy quantity from the REST API, not a
+        // percentage. Use 100 as the standard LMU virtual energy budget default.
+        const veBudgetPct = maxVirtualEnergy ?? 100;
         lapsPerStint = Math.min(
           lapsPerStint,
-          (maxVirtualEnergy ?? 100) / avgVirtualEnergyPerLap
+          veBudgetPct / avgVirtualEnergyPerLap
         );
       }
     }
@@ -1092,7 +1095,6 @@ export function useFuelCalculation(
       fuelStatus,
       lapsRange,
       virtualEnergy: isEnergyLimited ? virtualEnergyPct : undefined,
-      maxVirtualEnergy: isEnergyLimited ? (maxVirtualEnergy ?? 100) : undefined,
       isEnergyLimited,
       lastLapVirtualEnergyUsage: projection?.lastLapVirtualEnergyUsage,
       avgVirtualEnergyPerLap: useEnergyBudget
@@ -1135,7 +1137,6 @@ export function useFuelCalculation(
     lapHistorySize,
     projection,
     virtualEnergyPct,
-    maxVirtualEnergy,
     setupFuelRatio,
   ]);
 

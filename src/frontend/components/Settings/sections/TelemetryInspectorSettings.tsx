@@ -84,7 +84,7 @@ const commonSessionProperties = [
   // LMU only, from its REST API.
   { path: 'DriverInfo.DriverCarFuelMaxLtr', label: 'Fuel Capacity (L)' },
   { path: 'LmuRest.timeScale', label: 'LMU Time Scale' },
-  { path: 'LmuRest.maxVirtualEnergy', label: 'LMU Max Virtual Energy' },
+  // { path: 'LmuRest.maxVirtualEnergy', label: 'LMU Max Virtual Energy' },
   { path: 'LmuRest.privateQualifying', label: 'LMU Private Qualifying' },
   { path: 'LmuRest.fuelRatio', label: 'LMU Fuel Ratio (L per % VE)' },
   { path: 'LmuRest.fuelLevelMax', label: 'LMU Fuel Slider Max (L)' },

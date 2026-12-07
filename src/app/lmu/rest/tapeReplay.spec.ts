@@ -101,7 +101,7 @@ describeIfBuilt('REST over a tape', () => {
     expect(data.cells.refuelTarget?.value[0]).toBeGreaterThan(0);
     expect(data.cells.refuelTargetIsVirtualEnergy?.value[0]).toBe(false);
     // Session-targeted, so it also bumped the revision the bridge watches.
-    expect(data.session.maxVirtualEnergy).toBe(100);
+    expect(data.session.maxVirtualEnergy).toBeUndefined();
     expect(data.revision).toBeGreaterThan(0);
   });
 

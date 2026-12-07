@@ -206,7 +206,6 @@ export const LmuVirtualEnergy: Story = {
       ...demoFuelData,
       isEnergyLimited: true,
       virtualEnergy: 62,
-      maxVirtualEnergy: 100,
       avgVirtualEnergyPerLap: 4.1,
       lastLapVirtualEnergyUsage: 4.2,
       lapsWithEnergy: 15.1,

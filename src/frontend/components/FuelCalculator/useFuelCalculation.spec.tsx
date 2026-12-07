@@ -109,7 +109,6 @@ describe('useFuelCalculation channel parity', () => {
     const lmuProjection: FuelProjectionSnapshot = {
       ...projection,
       virtualEnergyPct: 40,
-      maxVirtualEnergy: 100,
       fuelRatio: 0.9,
       completedLaps: [
         { ...projection.completedLaps[0], virtualEnergyUsed: 4.2 },

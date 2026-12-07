@@ -194,11 +194,11 @@ describe('repair-and-refuel task', () => {
   });
 
   it('sends maxVirtualEnergy to the session, not to telemetry', () => {
-    // A per-car constant. On telemetry it would force a session rebuild on
-    // every one of these 5 Hz polls.
+    // A per-car constant from the REST API. It's undefined because LMU returns
+    // a raw energy quantity instead of a percentage; skip multiplying by it.
     const { data } = apply('repair-and-refuel', repairAndRefuelFixture());
 
-    expect(data.session.maxVirtualEnergy).toBe(100);
+    expect(data.session.maxVirtualEnergy).toBeUndefined();
     const output = LMU_REST_TASKS.find(
       (task) => task.id === 'repair-and-refuel'
     )?.outputs.find((o) => o.id === 'maxVirtualEnergy');

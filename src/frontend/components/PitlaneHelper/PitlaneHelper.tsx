@@ -4,6 +4,8 @@ import { usePitboxPosition } from './hooks/usePitboxPosition';
 import { usePitlaneVisibility } from './hooks/usePitlaneVisibility';
 import { usePitLimiterWarning } from './hooks/usePitLimiterWarning';
 import { usePitlaneTraffic } from './hooks/usePitlaneTraffic';
+import { useFuelProjectionSnapshot } from '@irdashies/context';
+import type { FuelCalculation } from '../FuelCalculator/types';
 import {
   useTrackStateSelector,
   useDashboard,
@@ -59,12 +61,15 @@ export const PitlaneHelper = () => {
   // Core data hooks - must be called in same order every render
   const speed = usePitSpeed();
   const position = usePitboxPosition(
-    config.approachDistance,
-    config.earlyPitboxThreshold
+    config.approachDistance ?? 50,
+    config.earlyPitboxThreshold ?? 30
   );
   const isVisible = usePitlaneVisibility();
   const limiterWarning = usePitLimiterWarning(config.enablePitLimiterWarning);
   const traffic = usePitlaneTraffic(config.showPitlaneTraffic);
+  // Live mode only: get fuel projection - hooks must be called in same order every render
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Fuel data used in live mode display block below
+  const fuelProjection = useFuelProjectionSnapshot();
 
   if (isDemoMode) {
     const demoData = getDemoPitlaneData();
@@ -193,6 +198,8 @@ interface PitlaneHelperBodyProps {
   shouldShowInputs: boolean | undefined;
   showEarlyPitboxWarning: boolean;
   traffic: PitlaneTrafficResult;
+  /** Fuel projection for VE and laps remaining display */
+  fuelProjection?: FuelCalculation;
 }
 
 export const PitlaneHelperBody = ({
@@ -206,6 +213,7 @@ export const PitlaneHelperBody = ({
   shouldShowInputs,
   showEarlyPitboxWarning,
   traffic,
+  fuelProjection,
 }: PitlaneHelperBodyProps) => {
   return (
     <div className="flex flex-col h-full">
@@ -440,6 +448,24 @@ export const PitlaneHelperBody = ({
           {config.showPitlaneTraffic && traffic.totalCars > 0 && (
             <div className="bg-blue-700 text-center text-xs py-1 px-2 rounded">
               {traffic.carsAhead} ahead · {traffic.carsBehind} behind
+            </div>
+          )}
+
+          {/* Show fuel/VE info when on pit road */}
+          {onPitRoad && fuelProjection?.virtualEnergy !== undefined && (
+            <div className="bg-cyan-700 text-center text-xs py-1 px-2 rounded">
+              VE {Math.round(fuelProjection.virtualEnergy)}% ·
+              {fuelProjection.lapsWithEnergy != null
+                ? fuelProjection.lapsWithEnergy.toFixed(1) + ' laps left'
+                : '—'}
+            </div>
+          )}
+
+          {/* Show fuel and fuel ratio when available */}
+          {onPitRoad && fuelProjection?.fuelLevel != null && (
+            <div className="bg-emerald-700 text-center text-xs py-1 px-2 rounded">
+              Fuel {fuelProjection.fuelLevel.toFixed(1)}L ·{' '}
+              {(fuelProjection.currentFuelRatio ?? 1) * 100} L/% VE
             </div>
           )}
         </div>

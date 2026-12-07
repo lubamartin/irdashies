@@ -76,10 +76,10 @@ export interface FuelCalculation {
   fuelStatus?: 'safe' | 'caution' | 'danger';
   /** Minimum and maximum number of laps estimated in the session at the current pace */
   lapsRange?: [number, number];
-  /** Current virtual energy, percent of budget (LMU energy-limited cars only) */
+  /** Virtual energy, percent of budget. Always a fraction from 0 to 100 when present. */
   virtualEnergy?: number;
-  /** The virtual energy budget in percent (LMU, usually 100) */
-  maxVirtualEnergy?: number;
+  /** Skipped: maxVirtualEnergy is no longer exported from the projection. Set to undefined. */
+  maxVirtualEnergy?: number | undefined;
   /** Whether the car runs on a virtual-energy budget (LMU Hypercar/LMDh) */
   isEnergyLimited?: boolean;
   /** Virtual energy used on the most recent completed lap (percent) */

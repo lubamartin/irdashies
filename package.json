@@ -11,6 +11,7 @@
   "scripts": {
     "start": "electron-forge start --enable-logging",
     "release-notes:preview": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tools/preview-release-notes.mjs",
+    "ollama:test": "node --import tsx/esm tools/test-ollama.ts",
     "generate-assets": "npx tsx ./tools/index.ts",
     "generate-track-json": "npx tsx ./tools/generate-track-json.ts",
     "irsdk:build": "node-gyp rebuild",

@@ -494,13 +494,11 @@ describe('mapLmuSession REST session values', () => {
     const s = mapLmuSession(fixture(), null, {
       timeScale: 6,
       privateQualifying: true,
-      maxVirtualEnergy: 100,
     });
 
     expect(s.LmuRest).toEqual({
       timeScale: 6,
       privateQualifying: true,
-      maxVirtualEnergy: 100,
     });
   });
 

@@ -62,9 +62,17 @@ export interface PitlaneHelperDemoData {
   limiterWarning: PitLimiterWarningResult;
   traffic: PitlaneTrafficResult;
   surface: number;
+  fuelProjection?: {
+    virtualEnergy?: number;
+    lapsWithEnergy?: number;
+    fuelLevel?: number;
+    currentFuelRatio?: number;
+  };
 }
 
 // Demo data for pitlane helper
+const DemoFuelProjection = { virtualEnergy: 45, lapsWithEnergy: 8.2 };
+
 export const getDemoPitlaneData = (): PitlaneHelperDemoData => {
   return {
     speed: {
@@ -102,5 +110,6 @@ export const getDemoPitlaneData = (): PitlaneHelperDemoData => {
       totalCars: 3,
     },
     surface: 2, // On pit road
+    fuelProjection: DemoFuelProjection,
   };
 };
