@@ -272,6 +272,8 @@ export const SingleFuelWidgetSettings = ({
                       <SettingProp path="fuelUnits" />
 
                       <SettingProp path="safetyMargin" />
+
+                      <SettingProp path="showVirtualEnergy" />
                     </SettingsSection>
 
                     <FuelStatusAlertsSection
