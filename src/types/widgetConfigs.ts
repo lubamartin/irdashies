@@ -86,6 +86,7 @@ export interface SessionBarConfig {
     hideIfSingleDriver?: boolean;
   };
   classRank?: { enabled: boolean };
+  strengthOfField?: { enabled: boolean };
   /** LMU's track-limits penalty points for the player. */
   trackLimits?: { enabled: boolean };
   displayOrder: string[];
@@ -1120,6 +1121,7 @@ export interface LapTraceConfig {
    * implemented yet and are shown disabled in settings.
    */
   referenceSource: LapTraceSource;
+  sessionBestMaxDrivers: number;
   /**
    * Metres of track visible behind/ahead of the car. Equal values centre the
    * car; an uneven split shifts it toward whichever side is smaller.

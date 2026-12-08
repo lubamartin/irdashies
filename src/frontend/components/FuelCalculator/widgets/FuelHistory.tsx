@@ -1,13 +1,17 @@
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import type { FuelCalculatorSettings, FuelCalculation } from '../types';
 import {
   MAX_LAP_HISTORY,
   useDashboard,
   useFuelStore,
+  useDemoFrame,
 } from '@irdashies/context';
 import { formatFuel } from '@irdashies/domain/units/fuel';
 import { demoFuelHistory, getDemoFuelGraph } from '../demoData';
-import { useDemoFrame } from '@irdashies/utils/useDemoFrame';
+import {
+  everySeconds,
+  steppedDemoFrame,
+} from '@irdashies/utils/steppedDemoFrame';
 import {
   ConsumptionGraphWidget,
   ConsumptionGraphData,
@@ -122,22 +126,28 @@ export const FuelHistory: React.FC<FuelCalculatorWidgetProps> = ({
     } as ConsumptionGraphData;
   }, [lapHistory, fuelHistoryType]);
 
-  const graphOpts = useRef({ line: fuelHistoryType === 'line' });
-  graphOpts.current = { line: fuelHistoryType === 'line' };
-  const demoTableAt = useCallback(
-    (elapsedSec: number) =>
-      demoFuelHistory(tableLapCount, currentSessionNum, elapsedSec),
+  const historyVisible = settings?.showFuelHistory !== false;
+  const graphLapCount = fuelHistoryType === 'line' ? 30 : 15;
+  const demoTableAt = useMemo(
+    () =>
+      steppedDemoFrame(everySeconds(1), (elapsedSec) =>
+        demoFuelHistory(tableLapCount, currentSessionNum, elapsedSec)
+      ),
     [tableLapCount, currentSessionNum]
   );
-  const demoGraphAt = useRef((elapsedSec: number) =>
-    getDemoFuelGraph(elapsedSec, graphOpts.current.line ? 30 : 15)
-  ).current;
+  const demoGraphAt = useMemo(
+    () =>
+      steppedDemoFrame(everySeconds(1), (elapsedSec) =>
+        getDemoFuelGraph(elapsedSec, graphLapCount)
+      ),
+    [graphLapCount]
+  );
   const demoTable = useDemoFrame(
-    isDemoMode && fuelHistoryType === 'table',
+    isDemoMode && historyVisible && fuelHistoryType === 'table',
     demoTableAt
   );
   const demoGraph = useDemoFrame(
-    isDemoMode && fuelHistoryType !== 'table',
+    isDemoMode && historyVisible && fuelHistoryType !== 'table',
     demoGraphAt
   );
 
@@ -216,6 +226,7 @@ export const FuelHistory: React.FC<FuelCalculatorWidgetProps> = ({
     >
       <ConsumptionGraphWidget
         graphData={isDemoMode ? demoGraph : graphData}
+        preview={isDemoMode}
         consumptionGraphType={fuelHistoryType}
         fuelUnits={fuelUnits}
         showConsumptionGraph={true}

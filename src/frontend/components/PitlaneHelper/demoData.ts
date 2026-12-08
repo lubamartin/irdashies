@@ -62,7 +62,15 @@ export interface PitlaneHelperDemoData {
   limiterWarning: PitLimiterWarningResult;
   traffic: PitlaneTrafficResult;
   surface: number;
+  fuelProjection?: {
+    virtualEnergy?: number;
+    lapsWithEnergy?: number;
+    fuelLevel?: number;
+    currentFuelRatio?: number;
+  };
 }
+
+const DemoFuelProjection = { virtualEnergy: 45, lapsWithEnergy: 8.2 };
 
 /** Approach → pit box → exit over ~16s, with speed/limiter pulsing. */
 export const getDemoPitlaneData = (elapsedSec = 0): PitlaneHelperDemoData => {
@@ -77,7 +85,6 @@ export const getDemoPitlaneData = (elapsedSec = 0): PitlaneHelperDemoData => {
   const speedKph = 60 + deltaKph;
   const isSpeeding = deltaKph > 0;
   const showLimiter = overLimit;
-
   return {
     speed: {
       deltaKph,
@@ -114,5 +121,6 @@ export const getDemoPitlaneData = (elapsedSec = 0): PitlaneHelperDemoData => {
       totalCars: 3,
     },
     surface: 2,
+    fuelProjection: DemoFuelProjection,
   };
 };

@@ -4,6 +4,7 @@ import { usePitboxPosition } from './hooks/usePitboxPosition';
 import { usePitlaneVisibility } from './hooks/usePitlaneVisibility';
 import { usePitLimiterWarning } from './hooks/usePitLimiterWarning';
 import { usePitlaneTraffic } from './hooks/usePitlaneTraffic';
+import { useFuelProjectionSnapshot } from '@irdashies/context';
 import {
   useTrackStateSelector,
   useDashboard,
@@ -60,12 +61,14 @@ export const PitlaneHelper = () => {
   // Core data hooks - must be called in same order every render
   const speed = usePitSpeed();
   const position = usePitboxPosition(
-    config.approachDistance,
-    config.earlyPitboxThreshold
+    config.approachDistance ?? 50,
+    config.earlyPitboxThreshold ?? 30
   );
   const isVisible = usePitlaneVisibility();
   const limiterWarning = usePitLimiterWarning(config.enablePitLimiterWarning);
   const traffic = usePitlaneTraffic(config.showPitlaneTraffic);
+  // Live mode only: get fuel projection - hooks must be called in same order every render
+  const fuelProjection = useFuelProjectionSnapshot();
 
   const demoData = useDemoFrame(isDemoMode, getDemoPitlaneData);
   if (isDemoMode && demoData) {
@@ -114,6 +117,7 @@ export const PitlaneHelper = () => {
       shouldShowInputs={shouldShowInputs}
       showEarlyPitboxWarning={showEarlyPitboxWarning}
       traffic={traffic}
+      fuelProjection={fuelProjection}
     />
   );
 };
@@ -127,6 +131,7 @@ interface PitlaneHelperDisplayProps {
   traffic: PitlaneTrafficResult;
   surface: number;
   config: PitlaneHelperWidgetSettings['config'];
+  fuelProjection?: PitlaneHelperFuelProjection;
 }
 
 const PitlaneHelperDisplay = ({
@@ -137,6 +142,7 @@ const PitlaneHelperDisplay = ({
   traffic,
   surface,
   config,
+  fuelProjection,
 }: PitlaneHelperDisplayProps) => {
   if (!isVisible) {
     return null;
@@ -178,11 +184,19 @@ const PitlaneHelperDisplay = ({
       shouldShowInputs={shouldShowInputs}
       showEarlyPitboxWarning={showEarlyPitboxWarning}
       traffic={traffic}
+      fuelProjection={fuelProjection}
     />
   );
 };
 
 // Shared inner content used by both runtime and demo displays
+interface PitlaneHelperFuelProjection {
+  virtualEnergy?: number;
+  lapsWithEnergy?: number;
+  fuelLevel?: number;
+  currentFuelRatio?: number;
+}
+
 interface PitlaneHelperBodyProps {
   speed: PitSpeedResult;
   position: PitboxPositionResult;
@@ -194,6 +208,8 @@ interface PitlaneHelperBodyProps {
   shouldShowInputs: boolean | undefined;
   showEarlyPitboxWarning: boolean;
   traffic: PitlaneTrafficResult;
+  /** Fuel projection for VE and laps remaining display */
+  fuelProjection?: PitlaneHelperFuelProjection;
 }
 
 export const PitlaneHelperBody = ({
@@ -207,6 +223,7 @@ export const PitlaneHelperBody = ({
   shouldShowInputs,
   showEarlyPitboxWarning,
   traffic,
+  fuelProjection,
 }: PitlaneHelperBodyProps) => {
   return (
     <div className="flex flex-col h-full">
@@ -441,6 +458,24 @@ export const PitlaneHelperBody = ({
           {config.showPitlaneTraffic && traffic.totalCars > 0 && (
             <div className="bg-blue-700 text-center text-xs py-1 px-2 rounded">
               {traffic.carsAhead} ahead · {traffic.carsBehind} behind
+            </div>
+          )}
+
+          {/* Show fuel/VE info when on pit road */}
+          {onPitRoad && fuelProjection?.virtualEnergy !== undefined && (
+            <div className="bg-cyan-700 text-center text-xs py-1 px-2 rounded">
+              VE {Math.round(fuelProjection.virtualEnergy)}% ·
+              {fuelProjection.lapsWithEnergy != null
+                ? fuelProjection.lapsWithEnergy.toFixed(1) + ' laps left'
+                : '—'}
+            </div>
+          )}
+
+          {/* Show fuel and fuel ratio when available */}
+          {onPitRoad && fuelProjection?.fuelLevel != null && (
+            <div className="bg-emerald-700 text-center text-xs py-1 px-2 rounded">
+              Fuel {fuelProjection.fuelLevel.toFixed(1)}L ·{' '}
+              {(fuelProjection.currentFuelRatio ?? 1) * 100} L/% VE
             </div>
           )}
         </div>
