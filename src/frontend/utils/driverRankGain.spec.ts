@@ -6,9 +6,10 @@ import {
 } from './driverRankGain';
 
 describe('normaliseDriverRankProgress', () => {
-  it('keeps percent values and scales fractions', () => {
+  it('clamps percent values without scaling', () => {
+    // No (0,1] scaling: 0.42 stays 0.42, 150 clamps to 100, 0 stays 0.
     expect(normaliseDriverRankProgress(70)).toBe(70);
-    expect(normaliseDriverRankProgress(0.42)).toBe(42);
+    expect(normaliseDriverRankProgress(0.42)).toBe(0.42);
     expect(normaliseDriverRankProgress(0)).toBe(0);
     expect(normaliseDriverRankProgress(150)).toBe(100);
   });
