@@ -9,6 +9,7 @@ vi.mock('@irdashies/context', () => ({
   useDriverControlsSnapshot: vi.fn(),
   useDashboard: vi.fn(),
   useSessionVisibility: vi.fn(),
+  useFuelProjectionSnapshot: vi.fn(),
 }));
 
 const mockSnapshots = (read: (key: string) => unknown) => {

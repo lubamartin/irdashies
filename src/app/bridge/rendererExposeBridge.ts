@@ -333,6 +333,12 @@ export function exposeBridge() {
     setAnalyticsOptOut: (optOut: boolean) => {
       return ipcRenderer.invoke('setAnalyticsOptOut', optOut);
     },
+    getRaceosOptIn: () => {
+      return ipcRenderer.invoke('getRaceosOptIn');
+    },
+    setRaceosOptIn: (optIn: boolean) => {
+      return ipcRenderer.invoke('setRaceosOptIn', optIn);
+    },
     getCycleProfiles: () => {
       return ipcRenderer.invoke('getCycleProfiles');
     },
@@ -602,6 +608,9 @@ export function exposeBridge() {
       ipcRenderer.invoke('lapTrace:getCurrentBestLapInfo'),
     getGarage61SearchInfo: () =>
       ipcRenderer.invoke('lapTrace:getGarage61SearchInfo'),
+    getSessionBestLap: () => ipcRenderer.invoke('lapTrace:getSessionBestLap'),
+    clearSessionBest: (keyId: string) =>
+      ipcRenderer.invoke('lapTrace:clearSessionBest', keyId),
   } as LapTraceBridge);
 
   contextBridge.exposeInMainWorld('chromiumFlagsBridge', {

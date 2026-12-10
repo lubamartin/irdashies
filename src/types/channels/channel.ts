@@ -10,6 +10,7 @@ import type { ReplayContextSnapshot } from './replayContext';
 import type { RacePlanProgressSnapshot } from './racePlanProgress';
 import type { PitStopsSnapshot } from './pitStops';
 import type { PitLaneCalibration } from '../pitLane';
+import type { SessionBestLapSnapshot } from '../lapTrace';
 
 export type SessionLifecycleEvent =
   | { type: 'enter'; replay: boolean }
@@ -38,6 +39,7 @@ export interface ChannelPayloads {
   'standings.snapshot': StandingsSnapshot;
   'track-state.snapshot': TrackStateSnapshot;
   'lap-trace.sample': LapTraceSampleSnapshot;
+  'lap-trace.session-best': SessionBestLapSnapshot;
   'session.lifecycle': SessionLifecycleEvent;
   'raceControl.incidents': Incident;
   /**
@@ -423,6 +425,7 @@ export interface SessionBarSnapshot {
   playerOverallPosition: number;
   playerClassPosition: number;
   playerClassSize: number;
+  playerStrengthOfField?: number;
   competitorCarIds: readonly number[];
   competitorPositions: readonly number[];
   lastLapTopSpeed: number | null;
@@ -870,6 +873,11 @@ export const channelRegistry = {
     kind: 'snapshot',
     defaultRateHz: 60,
     maxRateHz: 60,
+  },
+  'lap-trace.session-best': {
+    kind: 'snapshot',
+    defaultRateHz: 2,
+    maxRateHz: 2,
   },
   'session.lifecycle': { kind: 'event' },
   'raceControl.incidents': { kind: 'event' },

@@ -287,7 +287,7 @@ describe('useDriverRelatives', () => {
     expect(result.current.some((driver) => driver.carIdx === 1)).toBe(false);
   });
 
-  it('filters out DNF and DQ cars while keeping the focus car', () => {
+  it('keeps DNF and DQ cars in the window', () => {
     vi.mocked(useDriverStandings).mockReturnValue([
       mockDrivers[0],
       { ...mockDrivers[1], finishState: 'DNF' },
@@ -296,7 +296,8 @@ describe('useDriverRelatives', () => {
 
     const { result } = renderHook(() => useDriverRelatives({ buffer: 2 }));
 
-    expect(result.current.map((driver) => driver.carIdx)).toEqual([0]);
+    // The source no longer excludes DNF/DQ; they stay in the window.
+    expect(result.current.map((driver) => driver.carIdx)).toEqual([1, 0, 2]);
   });
 
   describe('hideDriversInPitStall', () => {

@@ -8,13 +8,11 @@ import {
 } from '@phosphor-icons/react';
 import { useDashboard, useSessionBarSelector } from '@irdashies/context';
 import type { SessionBarSnapshot } from '@irdashies/types';
-import { useDemoFrame } from '@irdashies/utils/useDemoFrame';
 import {
   describeWeatherChange,
   RAIN_STOP,
   type WeatherSample,
 } from './weatherChange';
-import { getDemoWeatherSample } from './demoWeather';
 import { BroadcastEnter } from '../shared/Broadcast/BroadcastEnter';
 import { useTrackRubberedState } from '@irdashies/domain/weather/useTrackRubberedState';
 
@@ -78,12 +76,17 @@ interface Popup {
 const useWeatherPopup = (
   sample: WeatherSample | undefined,
   intervalMinutes: number,
-  showSeconds: number
+  showSeconds: number,
+  paused = false
 ) => {
   const [popup, setPopup] = useState<Popup | null>(null);
   // Conditions as viewers last saw them; slow drifts add up against this.
   const seen = useRef<WeatherSample | undefined>(undefined);
   const latest = useRef(sample);
+
+  useEffect(() => {
+    seen.current = undefined;
+  }, [paused]);
 
   useEffect(() => {
     latest.current = sample;
@@ -181,15 +184,13 @@ export const WeatherCard = ({
   showSeconds: number;
 }) => {
   const { isDemoMode } = useDashboard();
-  const live = useWeatherSample();
-  const demoSample = useDemoFrame(isDemoMode, getDemoWeatherSample);
-  const sample = isDemoMode ? demoSample : live.sample;
-  const metric = live.metric;
+  const { sample, metric } = useWeatherSample();
   const rubber = useTrackRubberedState();
   const popup = useWeatherPopup(
-    sample ?? undefined,
-    isDemoMode ? 0.1 : intervalMinutes,
-    isDemoMode ? Math.max(showSeconds, 8) : showSeconds
+    isDemoMode ? undefined : sample,
+    intervalMinutes,
+    showSeconds,
+    isDemoMode
   );
   const demoPopup = isDemoMode
     ? { headline: 'Conditions', id: Math.floor((sample?.wetness ?? 0) + 1) }

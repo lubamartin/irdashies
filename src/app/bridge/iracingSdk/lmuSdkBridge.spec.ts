@@ -278,9 +278,7 @@ vi.mock('../../lmu/mapSession', () => ({
 // The rating client and its IO have their own specs; here only the bridge's
 // use of them matters.
 vi.mock('../../lmu/raceos/enabled', () => ({
-  get RACEOS_ENABLED() {
-    return ratingState.enabled;
-  },
+  isRaceosEnabled: () => ratingState.enabled,
 }));
 
 vi.mock('../../lmu/raceos/client', () => ({

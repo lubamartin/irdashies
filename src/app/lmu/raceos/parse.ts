@@ -58,16 +58,13 @@ const asTier = (value: unknown): number | undefined =>
 /**
  * Progress within a tier as 0..100.
  *
- * Live RaceOS answers in percent (70). Some payloads and older caches use a
- * 0..1 fraction; values in (0, 1] are scaled up, matching doX dashboards.
+ * Live RaceOS answers in percent points (70), so 1 means 1%.
  */
-const asProgress = (value: unknown): number | undefined => {
+const asPercent = (value: unknown): number | undefined => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     return undefined;
   }
-  let progress = value;
-  if (progress > 0 && progress <= 1) progress *= 100;
-  return Math.max(0, Math.min(100, progress));
+  return Math.min(100, value);
 };
 
 /** Pulls `{ rank, tier, progress }` out of a driverRank/safetyRank block. */
@@ -82,7 +79,7 @@ const readRank = (
   return {
     rank,
     tier: rank === 'Pro' ? undefined : asTier(block.tier),
-    progress: rank === 'Pro' ? undefined : asProgress(block.progress),
+    progress: rank === 'Pro' ? undefined : asPercent(block.progress),
   };
 };
 
@@ -171,7 +168,7 @@ export function parseStoredRating(value: unknown): LmuDriverRating | undefined {
         : undefined,
     driverProgress:
       driverRank && driverRank !== 'Pro'
-        ? asProgress(stored.driverProgress)
+        ? asPercent(stored.driverProgress)
         : undefined,
     safetyRank,
     safetyTier:
