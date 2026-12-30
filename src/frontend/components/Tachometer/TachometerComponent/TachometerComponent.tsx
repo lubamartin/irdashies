@@ -82,7 +82,8 @@ export const Tachometer = ({
   const effectiveBlinkRpm = gearRpmThresholds
     ? gearRpmThresholds[0]
     : blinkRpm || maxRpm * 0.97; // Use redline from car data
-  const shouldBlink = clampedRpm >= effectiveBlinkRpm;
+  const blinkInterval = carData?.redlineBlinkInterval ?? 200;
+  const shouldBlink = clampedRpm >= effectiveBlinkRpm && blinkInterval > 0;
 
   // Use car-specific LED count if available
   const effectiveNumLights =
@@ -230,17 +231,16 @@ export const Tachometer = ({
   // Flash effect when RPM exceeds blink threshold
   useEffect(() => {
     if (shouldBlink) {
-      // Set up flashing with a shorter interval for better visibility
       const interval = setInterval(() => {
         setFlash((prevFlash) => !prevFlash);
-      }, 200); // Faster flashing - 200ms instead of 250ms
+      }, blinkInterval);
 
       return () => {
         clearInterval(interval);
         setFlash(false);
       };
     }
-  }, [shouldBlink]);
+  }, [shouldBlink, blinkInterval]);
 
   // Custom shift point flash effect
   useEffect(() => {
@@ -262,27 +262,22 @@ export const Tachometer = ({
       return '#1f2937'; // Dark gray for inactive LEDs
     }
 
-    // Phase 1: At or above blinkRpm - flash purple/white with stronger colors
+    const argbColor = ledColors?.[index + 1];
+    const carColor =
+      argbColor && argbColor.length === 9 && argbColor.startsWith('#FF')
+        ? '#' + argbColor.slice(3)
+        : argbColor;
+
+    // Keep the car's LED palette visible through shift and redline states.
     if (shouldBlink) {
-      return flash
-        ? '#ffffff' /* Brighter white */
-        : '#9333ea'; /* More vivid purple */
+      return flash ? '#ffffff' : (carColor ?? '#9333ea');
     }
 
-    // Phase 2: At or above shiftRpm - solid purple
     if (clampedRpm >= effectiveShiftRpm) {
-      return '#a855f7'; // Solid purple
+      return carColor ?? '#a855f7';
     }
 
-    // Use car-specific colors if available (convert from ARGB to RGB)
-    if (ledColors && ledColors[index + 1]) {
-      const argbColor = ledColors[index + 1];
-      // Convert #FFRRGGBB to #RRGGBB
-      if (argbColor.length === 9 && argbColor.startsWith('#FF')) {
-        return '#' + argbColor.slice(3);
-      }
-      return argbColor;
-    }
+    if (carColor) return carColor;
 
     // Phase 3: Below shift point - fixed color pattern based on position
     const lastLedIndex = effectiveNumLights - 1;

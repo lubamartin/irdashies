@@ -114,6 +114,67 @@ describe('Tachometer', () => {
     expect(lastLedColor).toBe('rgb(168, 85, 247)'); // Purple #a855f7
   });
 
+  it('keeps car-specific LED colors at the shift threshold', () => {
+    render(
+      <Tachometer
+        rpm={7650}
+        maxRpm={8500}
+        shiftRpm={7650}
+        blinkRpm={8245}
+        ledColors={mockCarData.ledColor}
+        carData={mockCarData}
+      />
+    );
+
+    expect(screen.getByLabelText('LED 6').style.backgroundColor).toBe(
+      'rgb(255, 0, 0)'
+    );
+  });
+
+  it('uses the car redline blink interval without replacing its palette', () => {
+    vi.useFakeTimers();
+    render(
+      <Tachometer
+        rpm={8300}
+        maxRpm={8500}
+        shiftRpm={7650}
+        blinkRpm={8200}
+        ledColors={mockCarData.ledColor}
+        carData={mockCarData}
+      />
+    );
+    const lastLed = screen.getByLabelText('LED 6');
+
+    act(() => vi.advanceTimersByTime(200));
+    expect(lastLed.style.backgroundColor).toBe('rgb(255, 0, 0)');
+
+    act(() => vi.advanceTimersByTime(50));
+    expect(lastLed.style.backgroundColor).toBe('rgb(255, 255, 255)');
+
+    act(() => vi.advanceTimersByTime(250));
+    expect(lastLed.style.backgroundColor).toBe('rgb(255, 0, 0)');
+  });
+
+  it('does not blink when the car has no redline blink interval', () => {
+    vi.useFakeTimers();
+    const noBlinkCarData = { ...mockCarData, redlineBlinkInterval: 0 };
+    render(
+      <Tachometer
+        rpm={8300}
+        maxRpm={8500}
+        shiftRpm={7650}
+        blinkRpm={8200}
+        ledColors={noBlinkCarData.ledColor}
+        carData={noBlinkCarData}
+      />
+    );
+
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByLabelText('LED 6').style.backgroundColor).toBe(
+      'rgb(255, 0, 0)'
+    );
+  });
+
   it('handles zero RPM correctly', () => {
     const { container } = render(<Tachometer rpm={0} maxRpm={8500} />);
     const ledElements = container.querySelectorAll('.rounded-full.border');
