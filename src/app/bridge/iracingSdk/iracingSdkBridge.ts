@@ -1,4 +1,10 @@
 import { IRacingSDK } from '../../irsdk';
+import {
+  getPitTimingCatalogue,
+  getCommunityPitMarkers,
+  onCommunityPitMarkersChanged,
+  getCatalogueWithdrawal,
+} from '../../storage/pitTimingCatalogue';
 import { OverlayManager } from '../../overlayManager';
 import { TelemetryPerfMetrics } from '../../perfMetrics';
 import {
@@ -217,6 +223,15 @@ export async function publishIRacingSDKEvents(
         ).getRacePlanHistoryStore()
       : undefined;
     await racePlanHistory?.load();
+    const pitStopModelStorage = channelBus
+      ? await import('../../storage/pitStopModel')
+      : undefined;
+    const pitLaneStorage = channelBus
+      ? await import('../../storage/pitLaneData')
+      : undefined;
+    const pitStopReportStorage = channelBus
+      ? await import('../../storage/pitStopReports')
+      : undefined;
     const processorHost =
       channelBus && referenceLapStorage
         ? createDefaultProcessorHost({
@@ -224,6 +239,8 @@ export async function publishIRacingSDKEvents(
             lifecycle,
             metrics: perfMetrics,
             aggregateReplay: isTapeReplay,
+            validatePitStops:
+              !isTapeReplay && process.env.IRDASHIES_VALIDATE_PITS === '1',
             fuelClock: isTapeReplay ? undefined : Date.now,
             logError: (message, error) => logger.error(message, error),
             referenceLapPersistence: {
@@ -237,6 +254,63 @@ export async function publishIRacingSDKEvents(
               persistence: {
                 load: (subSessionId) => racePlanHistory.get(subSessionId),
                 save: (record) => racePlanHistory.save(record),
+              },
+            },
+            pitStopEstimate: pitStopModelStorage && {
+              pitTimingCatalogue: getPitTimingCatalogue,
+              catalogueWithdrawal: getCatalogueWithdrawal,
+              persistence: pitStopModelStorage.getPitStopModelStore(),
+              onPitLaneChange: (listener) => {
+                const offLocal = pitLaneStorage?.onPitLaneChange(listener);
+                const offCommunity = isTapeReplay
+                  ? undefined
+                  : onCommunityPitMarkersChanged(listener);
+                return () => {
+                  offLocal?.();
+                  offCommunity?.();
+                };
+              },
+              pitLane: async (id, layout) => {
+                const saved = await pitLaneStorage
+                  ?.getPitLaneDataForTrack(id)
+                  .catch((error: unknown) => {
+                    logger.warn(
+                      '[iracingSdkBridge] Could not read saved pit markers',
+                      error
+                    );
+                    return null;
+                  });
+                const community = isTapeReplay
+                  ? undefined
+                  : getCommunityPitMarkers(id);
+                if (saved?.pitEntrySource && saved.pitExitSource)
+                  return { saved, community };
+                const { tracks } =
+                  await import('../../../frontend/assets/data/tracks-bundle.json');
+                const track = (
+                  tracks as Record<
+                    string,
+                    { pitentry?: number; pitexit?: number }
+                  >
+                )[layout];
+                return {
+                  saved,
+                  community,
+                  lovely: {
+                    pitEntryPct: track?.pitentry ?? null,
+                    pitExitPct: track?.pitexit ?? null,
+                  },
+                };
+              },
+              personalBest: async (...args) => {
+                const { app } = await import('electron');
+                const { readPitReference } =
+                  await import('../../storage/pitReferenceLap');
+                return readPitReference(app.getPath('documents'), ...args);
+              },
+              report: (report) => {
+                logger.info(`[PitStopEstimate] ${JSON.stringify(report)}`);
+                void pitStopReportStorage?.appendPitStopReport(report);
               },
             },
           })
@@ -727,6 +801,8 @@ export async function publishIRacingSDKEvents(
         sdk.changeCameraNumber(carNumber, group, camera),
       changeReplayPosition: (position, frame) =>
         sdk.changeReplayPosition(position, frame),
+      changeReplaySpeed: (speed, slowMotion) =>
+        sdk.changeReplaySpeed(speed, slowMotion),
       triggerReplaySessionSearch: (sessionNum, sessionTimeMs) =>
         sdk.triggerReplaySessionSearch(sessionNum, sessionTimeMs),
     };

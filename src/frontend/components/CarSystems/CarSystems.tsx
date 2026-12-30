@@ -9,9 +9,11 @@ import {
 } from '@irdashies/context';
 import {
   CAR_SYSTEM_ADJUSTMENTS,
+  carHasFixedBrakeBias,
   resolveCarSystemDefinition,
   type CarSystemAdjustment,
 } from '@irdashies/types';
+import { useT } from '@irdashies/i18n';
 import { useAdjustmentFeedback } from './hooks/useAdjustmentFeedback';
 import { useCarSystemsSettings } from './hooks/useCarSystemsSettings';
 import { usePlayerCarPath } from './hooks/usePlayerCarPath';
@@ -45,6 +47,8 @@ interface SystemColumnProps {
   dense: boolean;
   layout: 'strip' | 'bias' | 'assist';
   direction?: 'up' | 'down';
+  /** Says the direction to a screen reader. */
+  directionText?: string;
   changeVersion?: number;
 }
 
@@ -60,6 +64,7 @@ const SystemColumn = memo(
     dense,
     layout,
     direction,
+    directionText,
     changeVersion,
   }: SystemColumnProps) => {
     const strip = layout === 'strip';
@@ -87,9 +92,7 @@ const SystemColumn = memo(
               weight="bold"
               className={`absolute left-full motion-safe:transition-[opacity,translate] motion-safe:duration-200 motion-safe:starting:opacity-0 ${direction === 'up' ? 'motion-safe:starting:translate-y-1' : 'motion-safe:starting:-translate-y-1'}`}
             />
-            <span className="sr-only">
-              {direction === 'up' ? 'Increased' : 'Decreased'}
-            </span>
+            <span className="sr-only">{directionText}</span>
           </>
         )}
       </div>
@@ -157,6 +160,7 @@ const SystemColumn = memo(
 SystemColumn.displayName = 'SystemColumn';
 
 export const CarSystems = () => {
+  const t = useT('widgets/carsystems');
   const settings = useCarSystemsSettings();
   const generalSettings = useGeneralSettings();
   const snapshot = useCarSystemsSnapshot();
@@ -193,6 +197,7 @@ export const CarSystems = () => {
 
   const columns = useMemo(() => {
     const configured = settings?.rows ?? [];
+    const fixedBrakeBias = carHasFixedBrakeBias(carPath);
     return (
       configured
         .map((key) => {
@@ -204,8 +209,8 @@ export const CarSystems = () => {
           const definition = resolveCarSystemDefinition(catalogue, carPath);
           return {
             key,
-            short: definition.short,
-            label: definition.label,
+            short: t(definition.shortKey),
+            label: t(definition.labelKey),
             chip: definition.chip,
             outline: definition.outline,
             adjustment: byColumn.get(key),
@@ -216,7 +221,9 @@ export const CarSystems = () => {
         )
         .filter(
           (column) =>
-            settings?.showUnsupportedRows || column.adjustment !== undefined
+            settings?.showUnsupportedRows ||
+            (column.adjustment !== undefined &&
+              !(fixedBrakeBias && column.key === 'dcBrakeBias'))
         )
         // A system the driver switched off is hidden separately from one the car
         // never had: the GR86 shows a blank TC2 because it has no second traction
@@ -233,6 +240,7 @@ export const CarSystems = () => {
     settings?.showOffRows,
     byColumn,
     carPath,
+    t,
   ]);
 
   if (!isVisible || columns.length === 0) return null;
@@ -267,6 +275,10 @@ export const CarSystems = () => {
         wide={column === bias}
         layout={layout}
         direction={change?.direction}
+        directionText={
+          change &&
+          t(change.direction === 'up' ? 'change.increased' : 'change.decreased')
+        }
         changeVersion={change?.version}
       />
     );

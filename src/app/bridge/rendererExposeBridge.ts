@@ -36,6 +36,7 @@ import type {
   RacePlanBridge,
   RacePlanState,
   LapTraceCarKey,
+  DetectedCornersRecord,
 } from '@irdashies/types';
 import {
   isRendererPerfMetricsEnabled,
@@ -51,7 +52,11 @@ import {
   createSubscriptionBridgeClient,
   defineBridge,
 } from './defineBridge';
-import type { TapeReplayBridge } from '@irdashies/types';
+import type {
+  TapeReplayBridge,
+  ReplayRebuildBridge,
+  ReplayDirectorBridge,
+} from '@irdashies/types';
 // The module itself, not the barrel: preload needs this one list, not every
 // default the types package exports.
 import { RENDERER_PERF_MEASURE_NAMES } from '../../types/performance';
@@ -328,6 +333,9 @@ export function exposeBridge() {
       ipcRenderer.invoke('saveWheelImage', bytes),
     getWheelImageAsDataUrl: (filename: string) =>
       ipcRenderer.invoke('getWheelImageAsDataUrl', filename),
+    getPitTimingSharing: () => ipcRenderer.invoke('getPitTimingSharing'),
+    setPitTimingSharing: (enabled) =>
+      ipcRenderer.invoke('setPitTimingSharing', enabled),
     getAnalyticsOptOut: () => {
       return ipcRenderer.invoke('getAnalyticsOptOut');
     },
@@ -441,6 +449,8 @@ export function exposeBridge() {
   });
 
   defineBridge<FuelCalculatorBridge>('fuelCalculatorBridge', {
+    getCommunityConsumption: (trackId: string | number, carName: string) =>
+      ipcRenderer.invoke('fuel:getCommunityConsumption', trackId, carName),
     getHistoricalLaps: (trackId: string | number, carName: string) => {
       return ipcRenderer.invoke('fuel:getHistoricalLaps', trackId, carName);
     },
@@ -559,6 +569,19 @@ export function exposeBridge() {
       ipcRenderer.invoke('lapTrace:getCurrentBestLapInfo'),
     getGarage61SearchInfo: () =>
       ipcRenderer.invoke('lapTrace:getGarage61SearchInfo'),
+    getDetectedCorners: (trackId: number, carPath: string) =>
+      ipcRenderer.invoke('lapTrace:getDetectedCorners', trackId, carPath),
+    saveDetectedCorners: (
+      trackId: number,
+      carPath: string,
+      record: DetectedCornersRecord
+    ) =>
+      ipcRenderer.invoke(
+        'lapTrace:saveDetectedCorners',
+        trackId,
+        carPath,
+        record
+      ),
     getSessionBestLap: () => ipcRenderer.invoke('lapTrace:getSessionBestLap'),
     clearSessionBest: (keyId: string) =>
       ipcRenderer.invoke('lapTrace:clearSessionBest', keyId),
@@ -581,10 +604,30 @@ export function exposeBridge() {
     switchCamera: (groupNum: number) =>
       ipcRenderer.invoke('raceControl:switchCamera', groupNum),
     clearIncidents: () => ipcRenderer.invoke('raceControl:clearIncidents'),
+    gridCommand: (command) =>
+      ipcRenderer.invoke('raceControl:gridCommand', command),
     showGantryWindow: () => ipcRenderer.invoke('raceControl:showGantryWindow'),
   });
   defineBridge<LapHistoryBridge>('lapHistoryBridge', {
     getArchived: (sessionNum: number) =>
       ipcRenderer.invoke('lapHistory:getArchived', sessionNum),
+  });
+  defineBridge<ReplayRebuildBridge>('replayRebuildBridge', {
+    selectCapture: (version, rebuilt) =>
+      ipcRenderer.invoke('replayRebuild:selectCapture', version, rebuilt),
+    getStops: (version, num) =>
+      ipcRenderer.invoke('replayRebuild:getStops', version, num),
+    start: (sessionNums: number[]) =>
+      ipcRenderer.invoke('replayRebuild:start', sessionNums),
+    resume: () => ipcRenderer.invoke('replayRebuild:resume'),
+    cancel: () => ipcRenderer.invoke('replayRebuild:cancel'),
+    finishScan: () => ipcRenderer.invoke('replayRebuild:finishScan'),
+  });
+  defineBridge<ReplayDirectorBridge>('replayDirectorBridge', {
+    backToProgram: (cutId) =>
+      ipcRenderer.invoke('replayDirector:backToProgram', cutId),
+    resumeAtCut: (cutId) =>
+      ipcRenderer.invoke('replayDirector:resumeAtCut', cutId),
+    stayHere: (cutId) => ipcRenderer.invoke('replayDirector:stayHere', cutId),
   });
 }

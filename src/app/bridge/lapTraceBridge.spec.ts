@@ -22,6 +22,14 @@ vi.mock('../storage/lapTraces', () => ({
   clearLapTrace: mockClearLapTrace,
 }));
 
+const mockGetDetectedCorners = vi.hoisted(() => vi.fn());
+const mockSaveDetectedCorners = vi.hoisted(() => vi.fn());
+
+vi.mock('../storage/detectedCorners', () => ({
+  getDetectedCorners: mockGetDetectedCorners,
+  saveDetectedCorners: mockSaveDetectedCorners,
+}));
+
 const mockGetGarage61LastFolder = vi.hoisted(() => vi.fn());
 const mockSetGarage61LastFolder = vi.hoisted(() => vi.fn());
 const mockGetIbtLastFolder = vi.hoisted(() => vi.fn());
@@ -131,13 +139,59 @@ describe('lapTraceBridge', () => {
       'lapTrace:fetchFromGarage61',
       'lapTrace:get',
       'lapTrace:getCurrentBestLapInfo',
+      'lapTrace:getDetectedCorners',
       'lapTrace:getGarage61SearchInfo',
       'lapTrace:getSessionBestLap',
       'lapTrace:pickAndParseIbt',
       'lapTrace:pickGarage61Csv',
       'lapTrace:requestClearOptimalLap',
       'lapTrace:save',
+      'lapTrace:saveDetectedCorners',
     ]);
+  });
+
+  describe('detected corners', () => {
+    const record = {
+      schemaVersion: 1,
+      trackConfigName: 'Full',
+      trackLengthM: 4000,
+      laps: 3,
+      corners: [{ brakeM: 500, slowestM: 620, laps: 3 }],
+    };
+    const save = (...args: unknown[]) =>
+      handlers.get('lapTrace:saveDetectedCorners')?.({}, ...args);
+
+    it('saves and reads a valid list', async () => {
+      await save(12, 'car', record);
+      expect(mockSaveDetectedCorners).toHaveBeenCalledWith(12, 'car', record);
+
+      mockGetDetectedCorners.mockResolvedValue(record);
+      await expect(
+        handlers.get('lapTrace:getDetectedCorners')?.({}, 12, 'car')
+      ).resolves.toEqual(record);
+    });
+
+    it.each([
+      ['no track', 0, 'car', record],
+      ['no car', 12, '', record],
+      ['another schema', 12, 'car', { ...record, schemaVersion: 2 }],
+      ['no track length', 12, 'car', { ...record, trackLengthM: 0 }],
+      [
+        'a corner without a position',
+        12,
+        'car',
+        { ...record, corners: [{ brakeM: Number.NaN, slowestM: 1, laps: 1 }] },
+      ],
+      [
+        'too many corners',
+        12,
+        'car',
+        { ...record, corners: Array(257).fill(record.corners[0]) },
+      ],
+    ])('refuses a list with %s', async (_name, trackId, carPath, value) => {
+      await expect(save(trackId, carPath, value)).rejects.toThrow(TypeError);
+      expect(mockSaveDetectedCorners).not.toHaveBeenCalled();
+    });
   });
 
   describe('lapTrace:getGarage61SearchInfo', () => {
@@ -584,20 +638,37 @@ describe('lapTraceBridge', () => {
       expect(mockSetIbtLastFolder).toHaveBeenCalledWith('C:/laps/spa');
     });
 
-    it('surfaces a clean error message when parsing fails', async () => {
+    it('hands over a code for the window to word when parsing fails', async () => {
       mockShowOpenDialog.mockResolvedValue({
         canceled: false,
         filePaths: ['C:/laps/broken.ibt'],
       });
       const { IbtImportError } = await import('../ibt/ibtErrors');
       mockParseIbtFile.mockRejectedValue(
-        new IbtImportError('no-valid-lap', 'No complete, clean lap was found')
+        new IbtImportError('missing-channels', 'Missing: Speed', {
+          channels: 'Speed',
+        })
       );
 
-      await expect(call('lapTrace:pickAndParseIbt')).rejects.toThrow(
-        /no complete, clean lap/i
+      expect(await call('lapTrace:pickAndParseIbt')).toEqual({
+        error: 'missing-channels',
+        values: { channels: 'Speed' },
+      });
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        expect.stringContaining('Missing: Speed')
       );
-      expect(mockLoggerWarn).toHaveBeenCalled();
+    });
+
+    it('keeps the message of an unexpected error in the log', async () => {
+      mockShowOpenDialog.mockResolvedValue({
+        canceled: false,
+        filePaths: ['C:/laps/broken.ibt'],
+      });
+      mockParseIbtFile.mockRejectedValue(new Error('EIO: C:/laps'));
+
+      expect(await call('lapTrace:pickAndParseIbt')).toEqual({
+        error: 'failed',
+      });
     });
   });
 
@@ -675,7 +746,7 @@ describe('lapTraceBridge', () => {
       });
       mockReadFile.mockRejectedValue(new Error('disk on fire'));
 
-      await expect(call('lapTrace:pickGarage61Csv')).rejects.toThrow();
+      await call('lapTrace:pickGarage61Csv');
 
       expect(mockSetGarage61LastFolder).toHaveBeenCalledWith(
         'C:/Users/driver/Downloads/secret'
@@ -697,16 +768,16 @@ describe('lapTraceBridge', () => {
       });
     });
 
-    it('throws a clear error and logs only the basename on a read failure', async () => {
+    it('hands over a code and logs only the basename on a read failure', async () => {
       mockShowOpenDialog.mockResolvedValue({
         canceled: false,
         filePaths: ['C:/Users/driver/Downloads/secret/lap.csv'],
       });
       mockReadFile.mockRejectedValue(new Error('disk on fire'));
 
-      await expect(call('lapTrace:pickGarage61Csv')).rejects.toThrow(
-        'Could not read the selected file'
-      );
+      expect(await call('lapTrace:pickGarage61Csv')).toEqual({
+        error: 'csv-unreadable',
+      });
       expect(mockLoggerError).toHaveBeenCalledWith(
         expect.stringContaining('lap.csv'),
         expect.any(Error)

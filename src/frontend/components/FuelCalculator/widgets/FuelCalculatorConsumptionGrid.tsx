@@ -1,4 +1,5 @@
 import React from 'react';
+import { useT } from '@irdashies/i18n';
 import { useFuelProjectionSnapshot } from '@irdashies/context';
 import { fuelDisplayValue } from '@irdashies/domain/units/fuel';
 import type { FuelCalculation, FuelCalculatorSettings } from '../types';
@@ -36,6 +37,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
   liveFuelData,
   liveFuelLevel,
 }) => {
+  const t = useT('widgets/fuel');
   const projection = useFuelProjectionSnapshot();
   const sessionType = projection?.sessionType;
 
@@ -62,6 +64,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
 
   const isTesting =
     sessionType === 'Offline Testing' || sessionType === 'Practice';
+  const rangeOnly = liveFuelData?.rangeOnly || displayData?.rangeOnly;
   const isRace = sessionType === 'Race';
 
   const frozenLapsRemaining = displayData?.lapsRemaining || 0;
@@ -171,7 +174,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
     isValid: boolean;
     hideRefuel?: boolean;
   }) => {
-    if (!data.isValid || data.hideRefuel) return '--';
+    if (rangeOnly || !data.isValid || data.hideRefuel) return '--';
     return `+${fmtFuel(data.refuel)}`;
   };
 
@@ -179,7 +182,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
     fitsInTank: boolean;
     isValid: boolean;
   }) => {
-    if (!data.isValid) return 'text-slate-300';
+    if (rangeOnly || !data.isValid) return 'text-slate-300';
     return data.fitsInTank ? 'text-emerald-400' : 'text-red-400';
   };
 
@@ -199,14 +202,18 @@ export const FuelCalculatorConsumptionGrid: React.FC<
   const avg10 = displayData?.avg10Laps || 0;
   const pitWindowOpen = frozenPitWindowOpen;
   const pitWindowClose = displayData?.pitWindowClose ?? 0;
-  const hasStrategy = isRace && avg > 0 && !displayData?.energyUnverified;
+  const hasStrategy =
+    !rangeOnly && isRace && avg > 0 && !displayData?.energyUnverified;
 
   const showVirtualEnergy =
     (settings?.showVirtualEnergy ?? true) && !!displayData?.isEnergyLimited;
   const veLevel = displayData?.virtualEnergy;
   const vePerLap = displayData?.avgVirtualEnergyPerLap ?? 0;
   const veLaps = displayData?.lapsWithEnergy;
-  const veToAdd = displayData?.energyToAdd ?? 0;
+  const veToAdd =
+    rangeOnly || isTesting || vePerLap <= 0
+      ? undefined
+      : displayData?.energyToAdd;
   const veBudget = displayData?.maxVirtualEnergy ?? 100;
   const currentRatio =
     liveFuelData?.currentFuelRatio ?? displayData?.currentFuelRatio;
@@ -234,18 +241,21 @@ export const FuelCalculatorConsumptionGrid: React.FC<
   const pitWindowLabel = !hasStrategy
     ? '--'
     : pitWindowStart === pitWindowEnd
-      ? `L${pitWindowStart}`
-      : `L${pitWindowStart}–${pitWindowEnd}`;
+      ? t('common:lap.number.short', { lap: pitWindowStart })
+      : t('common:lap.range.short', {
+          from: pitWindowStart,
+          to: pitWindowEnd,
+        });
   const isPitWindowOpen =
     hasStrategy && currentLap >= pitWindowStart && currentLap <= pitWindowEnd;
   const isPastPitWindow = hasStrategy && currentLap > pitWindowEnd;
   const pitWindowStatus = !hasStrategy
-    ? 'PIT WINDOW'
+    ? t('consumptionGrid.pitWindow.short')
     : isPastPitWindow
-      ? 'PIT NOW'
+      ? t('consumptionGrid.pitNow.short')
       : isPitWindowOpen
-        ? 'OPEN'
-        : 'OPENS';
+        ? t('consumptionGrid.windowOpen.short')
+        : t('consumptionGrid.windowOpens.short');
   const pitWindowStatusClass = isPastPitWindow
     ? 'text-red-400'
     : isPitWindowOpen
@@ -262,16 +272,20 @@ export const FuelCalculatorConsumptionGrid: React.FC<
         style={{ fontSize: labelFontSize }}
       >
         <span>
-          Race L{currentLap}
           {(displayData?.totalLaps ?? 0) > 0
-            ? ` / ${displayData?.totalLaps.toFixed(0)}`
-            : ''}
+            ? t('consumptionGrid.raceLapOfTotal', {
+                lap: currentLap,
+                total: displayData?.totalLaps.toFixed(0),
+              })
+            : t('consumptionGrid.raceLap', { lap: currentLap })}
         </span>
         <span>
-          Fuel {fmtFuel(frozenFuelLevel)}
           {showVirtualEnergy && veLevel !== undefined
-            ? ` · VE ${veLevel.toFixed(0)}%`
-            : ''}
+            ? t('consumptionGrid.fuelAndEnergy', {
+                fuel: fmtFuel(frozenFuelLevel),
+                energy: veLevel.toFixed(0),
+              })
+            : t('consumptionGrid.fuel', { fuel: fmtFuel(frozenFuelLevel) })}
         </span>
       </div>
       <div className="col-span-4 mt-0.5 grid grid-cols-subgrid bg-slate-900/30">
@@ -280,19 +294,19 @@ export const FuelCalculatorConsumptionGrid: React.FC<
           className={`font-bold text-slate-400 flex justify-center items-center leading-none ${headerPadding}`}
           style={{ fontSize: labelFontSize }}
         >
-          USE/LAP
+          {t('consumptionGrid.header.usePerLap.short')}
         </div>
         <div
           className={`font-bold text-slate-400 flex justify-center items-center leading-none ${headerPadding}`}
           style={{ fontSize: labelFontSize }}
         >
-          LAPS
+          {t('consumptionGrid.header.laps.short')}
         </div>
         <div
           className={`font-bold text-slate-400 flex justify-center items-center leading-none ${headerPadding}`}
           style={{ fontSize: labelFontSize }}
         >
-          TO ADD
+          {t('consumptionGrid.header.toAdd.short')}
         </div>
       </div>
 
@@ -319,7 +333,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
                     className={`text-slate-400 ${rowPadding}`}
                     style={{ fontSize: labelFontSize }}
                   >
-                    EST.
+                    {t('consumptionGrid.estimate.short')}
                   </div>
                   <div
                     className={`text-slate-300 text-center ${rowPadding}`}
@@ -343,7 +357,9 @@ export const FuelCalculatorConsumptionGrid: React.FC<
               );
             case 'avg': {
               if (!showAvg) return null;
-              const avgLabel = `AVG ${settings?.avgLapsCount || 3}`;
+              const avgLabel = t('consumptionGrid.row.average.short', {
+                laps: settings?.avgLapsCount || 3,
+              });
               return (
                 <div key="avg" className={recommendedRowCls}>
                   <div
@@ -381,7 +397,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
                     className={`text-slate-400 ${rowPadding}`}
                     style={{ fontSize: labelFontSize }}
                   >
-                    AVG 10
+                    {t('consumptionGrid.row.average10.short')}
                   </div>
                   <div
                     className={`text-slate-300 text-center ${rowPadding}`}
@@ -411,7 +427,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
                     className={`text-slate-400 ${rowPadding}`}
                     style={{ fontSize: labelFontSize }}
                   >
-                    MAX
+                    {t('consumptionGrid.row.max.short')}
                   </div>
                   <div
                     className={`text-slate-300 text-center ${rowPadding}`}
@@ -441,7 +457,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
                     className={`text-slate-400 ${rowPadding}`}
                     style={{ fontSize: labelFontSize }}
                   >
-                    LAST
+                    {t('consumptionGrid.row.last.short')}
                   </div>
                   <div
                     className={`text-slate-300 text-center ${rowPadding}`}
@@ -471,7 +487,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
                     className={`text-slate-400 ${rowPadding}`}
                     style={{ fontSize: labelFontSize }}
                   >
-                    MIN
+                    {t('consumptionGrid.row.min.short')}
                   </div>
                   <div
                     className={`text-slate-300 text-center ${rowPadding}`}
@@ -502,7 +518,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
                     className={`text-slate-400 ${rowPadding}`}
                     style={{ fontSize: labelFontSize }}
                   >
-                    QUAL
+                    {t('consumptionGrid.row.qualify.short')}
                   </div>
                   <div
                     className={`text-slate-300 text-center ${rowPadding}`}
@@ -538,7 +554,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
             className={`text-white font-semibold ${rowPadding}`}
             style={{ fontSize: labelFontSize }}
           >
-            VE
+            {t('consumptionGrid.row.virtualEnergy.short')}
           </div>
           <div
             className={`text-white text-center ${rowPadding} font-bold`}
@@ -553,10 +569,10 @@ export const FuelCalculatorConsumptionGrid: React.FC<
             {veLaps !== undefined ? veLaps.toFixed(1) : '--'}
           </div>
           <div
-            className={`${veToAdd > veBudget ? 'text-red-400' : 'text-emerald-400'} text-center ${actionCellCls} font-bold`}
+            className={`${veToAdd === undefined ? 'text-slate-300' : veToAdd > veBudget ? 'text-red-400' : 'text-emerald-400'} text-center ${actionCellCls} font-bold`}
             style={{ fontSize: valueFontSize }}
           >
-            {isTesting || vePerLap <= 0
+            {veToAdd === undefined
               ? '--'
               : `+${veToAdd > 0 ? Math.ceil(veToAdd) : 0}%`}
           </div>
@@ -582,7 +598,7 @@ export const FuelCalculatorConsumptionGrid: React.FC<
             className="font-semibold tracking-wide text-slate-500"
             style={{ fontSize: labelFontSize }}
           >
-            ADD
+            {t('consumptionGrid.header.add.short')}
           </span>
           <strong
             className={getFuelToAddClass(
@@ -616,12 +632,12 @@ export const FuelCalculatorConsumptionGrid: React.FC<
             className="font-semibold tracking-wide text-slate-500"
             style={{ fontSize: labelFontSize }}
           >
-            FUEL RATIO
+            {t('consumptionGrid.fuelRatio.short')}
           </span>
           <span
             className="text-slate-300"
             style={{ fontSize: valueFontSize }}
-            title="Setup ratio → recommended ratio (litres per % of virtual energy)"
+            title={t('consumptionGrid.fuelRatio.description')}
           >
             {currentRatio !== undefined ? currentRatio.toFixed(2) : '--'}
             {' → '}

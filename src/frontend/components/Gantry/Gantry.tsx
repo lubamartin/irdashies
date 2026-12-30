@@ -1,4 +1,5 @@
 import React, { memo, useMemo, useState, type ReactNode } from 'react';
+import { GridControls } from '../shared/Broadcast/GridControls';
 import { GantryTabBar } from './components/GantryTabBar/GantryTabBar';
 import { GantryStandings } from './components/GantryStandings/GantryStandings';
 import { GantryIncidents } from './components/GantryIncidents/GantryIncidents';
@@ -12,6 +13,7 @@ import { SplitPane } from './components/SplitPane/SplitPane';
 import { GantryPanel } from './components/GantryPanel/GantryPanel';
 import { useGantryAlwaysOnTop } from './hooks/useGantryAlwaysOnTop';
 import { GantryReplayNotice } from './components/GantryReplayBanner/GantryReplayBanner';
+import { GantryProgramBarContainer } from './components/GantryProgramBar/GantryProgramBar';
 import { GantrySessionEndedNotice } from './components/GantrySessionEndedNotice/GantrySessionEndedNotice';
 import { GantryCameraLayout } from './components/GantryCameraSelector';
 import { useHeld } from './hooks/useGantrySessionHold';
@@ -20,11 +22,14 @@ import {
   useActiveSimulator,
   useRaceControlBridge,
   useReplayContextUpdater,
+  useReplayRebuildUpdater,
+  useReplayTimecodeUpdater,
   useRunningState,
   useSessionDrivers,
 } from '@irdashies/context';
 import type { LapGraphMode } from '@irdashies/domain';
 import { simulatorDisplayName, type LapGraphAxisFit } from '@irdashies/types';
+import { useT } from '@irdashies/i18n';
 
 type GantryView = 'standings-incidents' | 'lap-graph' | 'pit-stops';
 
@@ -46,6 +51,7 @@ export interface GantryProps {
 }
 
 export const Gantry = memo(({ dock, standings }: GantryProps) => {
+  const t = useT('widgets/gantry');
   const [activeView, setActiveView] = useState<GantryView>(
     'standings-incidents'
   );
@@ -67,6 +73,8 @@ export const Gantry = memo(({ dock, standings }: GantryProps) => {
   const [pitTeamFilter, setPitTeamFilter] = useState<number | null>(null);
 
   useReplayContextUpdater();
+  useReplayRebuildUpdater();
+  useReplayTimecodeUpdater();
   useRaceControlBridge(); // subscribe to incidents on mount
 
   const activeSimulator = useActiveSimulator();
@@ -104,6 +112,8 @@ export const Gantry = memo(({ dock, standings }: GantryProps) => {
         alwaysOnTop={alwaysOnTop}
         onAlwaysOnTopChange={setAlwaysOnTop}
       />
+      <GantryProgramBarContainer />
+      {running && <GridControls />}
       <GantryReplayNotice />
       <GantrySessionEndedNotice />
       <GantryCameraLayout>
@@ -113,11 +123,11 @@ export const Gantry = memo(({ dock, standings }: GantryProps) => {
           {activeView === 'standings-incidents' && (
             <div className="flex flex-1 min-h-0 p-3">
               <SplitPane
-                label="Standings and incidents split"
+                label={t('split.standingsAndIncidents.ariaLabel')}
                 storageKey={SPLIT_STORAGE_KEY}
                 left={
                   standings ? (
-                    <GantryPanel title="Standings" overlayContent>
+                    <GantryPanel title={t('standings.title')} overlayContent>
                       {standings(followedCarIdx)}
                     </GantryPanel>
                   ) : (
@@ -128,7 +138,7 @@ export const Gantry = memo(({ dock, standings }: GantryProps) => {
                   dock ? (
                     <SplitPane
                       orientation="vertical"
-                      label="Incidents and docked panels split"
+                      label={t('split.incidentsAndDockedPanels.ariaLabel')}
                       storageKey={DOCK_SPLIT_STORAGE_KEY}
                       defaultPercent={60}
                       left={<GantryIncidents />}

@@ -7,11 +7,14 @@ import type {
   StreamChatMessagesSnapshot,
 } from '../streamChat';
 import type { ReplayContextSnapshot } from './replayContext';
+import type { ReplayTimecodeSnapshot } from './replayTimecode';
 import type { RacePlanProgressSnapshot } from './racePlanProgress';
 import type { PitStopsSnapshot, TyreHistoryUpdate } from './pitStops';
 import type { CameraStateSnapshot } from './camera';
+import type { ReplayRebuildSnapshot } from './replayRebuild';
 import type { PitLaneCalibration } from '../pitLane';
 import type { SessionBestLapSnapshot } from '../lapTrace';
+import type { PitStopEstimateSnapshot } from '../pitStop';
 
 export type SessionLifecycleEvent =
   | { type: 'enter'; replay: boolean }
@@ -30,6 +33,7 @@ export interface ChannelPayloads {
   'lap-times.snapshot': LapTimesSnapshot;
   'lap-log.snapshot': LapLogSnapshot;
   'lap-history.snapshot': LapHistorySnapshot;
+  'pit-stop-estimate.snapshot': PitStopEstimateSnapshot;
   'reference-laps.snapshot': ReferenceLapsSnapshot;
   'radar.snapshot': RadarSnapshot;
   'radio.snapshot': RadioSnapshot;
@@ -44,18 +48,22 @@ export interface ChannelPayloads {
   'lap-trace.session-best': SessionBestLapSnapshot;
   'session.lifecycle': SessionLifecycleEvent;
   'raceControl.incidents': Incident;
+  'replay.rebuild.incident': Incident;
   /**
    * Fires when the SubSessionID the incident store is keyed on changes; '' when
    * disconnected. The Gantry reloads its persisted incidents on each change.
    */
   'raceControl.sessionId': string;
   'replay.context': ReplayContextSnapshot;
+  'replay.timecode': ReplayTimecodeSnapshot;
   'streamchat.messages': StreamChatMessagesSnapshot;
   'streamchat.emotes': StreamChatEmotesSnapshot;
   'race-plan.progress': RacePlanProgressSnapshot;
   'pit-stops.snapshot': PitStopsSnapshot;
+  'grid.playback': import('../gridPlayback').GridPlayback;
   'tyre-history.snapshot': TyreHistoryUpdate | null;
   'camera.state': CameraStateSnapshot;
+  'replay.rebuild': ReplayRebuildSnapshot;
 }
 
 export type MapDriverStatus = 'repair' | 'penalty' | 'slowdown';
@@ -314,15 +322,13 @@ export interface RadarSnapshot {
  * that judgement so consumers do not each re-derive it.
  */
 export interface CarSystemAdjustment {
-  /** Telemetry variable name, e.g. 'dcABS'. Stable identity for the row. */
-  key: string;
   /**
-   * The catalogue name, e.g. 'ABS'. Not necessarily what is on screen: a car
-   * that wires this channel to a different control renames it at render, via
-   * `resolveCarSystemDefinition`. Resolving it here instead would mean giving
-   * the processor a car identity it does not otherwise need.
+   * Telemetry variable name, e.g. 'dcABS'. Stable identity for the row. Its
+   * name on screen comes from the catalogue at render, in the window's
+   * language and via `resolveCarSystemDefinition`, because a car can wire the
+   * channel to a different control.
    */
-  label: string;
+  key: string;
   value: number;
   /** True only when the car's scale is unsigned and the value is 0. */
   isOff: boolean;
@@ -810,6 +816,11 @@ export const channelRegistry = {
     defaultRateHz: 5,
     maxRateHz: 25,
   },
+  'pit-stop-estimate.snapshot': {
+    kind: 'snapshot',
+    defaultRateHz: 10,
+    maxRateHz: 10,
+  },
   'lap-times.snapshot': {
     kind: 'snapshot',
     defaultRateHz: 5,
@@ -904,6 +915,7 @@ export const channelRegistry = {
     defaultRateHz: 2,
     maxRateHz: 2,
   },
+  'grid.playback': { kind: 'snapshot', defaultRateHz: 10, maxRateHz: 10 },
   // Publishes on change only: the sim switched camera group, camera or car.
   'camera.state': {
     kind: 'snapshot',
@@ -912,6 +924,7 @@ export const channelRegistry = {
   },
   'session.lifecycle': { kind: 'event' },
   'raceControl.incidents': { kind: 'event' },
+  'replay.rebuild.incident': { kind: 'event' },
   'raceControl.sessionId': { kind: 'event' },
   // Publishes on change only: a replay is loaded, or its provenance resolves.
   'replay.context': {
@@ -945,6 +958,19 @@ export const channelRegistry = {
     kind: 'snapshot',
     defaultRateHz: 1,
     maxRateHz: 2,
+  },
+  // Rebuild progress published at ~2 Hz; idle state has negligible traffic.
+  'replay.rebuild': {
+    kind: 'snapshot',
+    defaultRateHz: 2,
+    maxRateHz: 4,
+  },
+  // Publishes on visible change: a displayed second, state or flag change.
+  // About once per second while a replay is active.
+  'replay.timecode': {
+    kind: 'snapshot',
+    defaultRateHz: 2,
+    maxRateHz: 4,
   },
   'tyre-history.snapshot': {
     kind: 'snapshot',

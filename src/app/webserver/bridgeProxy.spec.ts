@@ -89,6 +89,7 @@ function makeSource() {
     }),
     stop: vi.fn(),
     changeCameraNumber: vi.fn(),
+    changeReplaySpeed: vi.fn(),
     changeReplayPosition: vi.fn(),
     triggerReplaySessionSearch: vi.fn(),
   } satisfies IrSdkSourceBridge;
@@ -137,6 +138,13 @@ const streams = [
   { stream: 'telemetryInspector', type: 'telemetry' },
   { stream: 'sessionData', type: 'sessionData' },
 ] as const;
+
+it('lets HTTP bind failures reach the port retry handler', () => {
+  const { wss } = createBridgeProxy(new Server(), makeSource().bridge);
+  expect(() =>
+    wss.emit('error', Object.assign(new Error(), { code: 'EACCES' }))
+  ).not.toThrow();
+});
 
 describe('browser Inspector serialization demand', () => {
   beforeEach(() => vi.clearAllMocks());

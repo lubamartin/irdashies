@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { CarData } from '../../../utils/carData';
 import type { ShiftPointSettings } from '@irdashies/types';
 import { EngineWarnings } from '@irdashies/types';
+import { useT } from '@irdashies/i18n';
 
 export interface TachometerProps {
   rpm: number;
@@ -9,10 +10,10 @@ export interface TachometerProps {
   engineWarnings?: number;
   /** Current gear */
   gear?: number;
-  /** RPM when LEDs should turn purple (shift point) */
+  /** RPM when LEDs should blink purple (shift point) */
   shiftRpm?: number;
-  /** RPM when LEDs should start blinking */
-  blinkRpm?: number;
+  /** True when shiftRpm is the LMU 95% fallback, not a known shift point. */
+  shiftRpmIsEstimate?: boolean;
   /** Number of LED lights to display (default: 10) */
   numLights?: number;
   /** Whether to show RPM text display (default: true) */
@@ -50,7 +51,7 @@ export const Tachometer = ({
   gear = 0,
   engineWarnings = 0,
   shiftRpm = 0, // Optional shift RPM (DriverCarSLShiftRPM)
-  blinkRpm = 0, // Optional blink RPM (DriverCarSLBlinkRPM)
+  shiftRpmIsEstimate = false,
   numLights = 10,
   showRpmText = true,
   rpmOrientation = 'bottom',
@@ -70,24 +71,50 @@ export const Tachometer = ({
   oilEdgeOffset = 0,
   waterEdgeOffset = 0,
 }: TachometerProps) => {
+  const t = useT('widgets/tachometer');
+  // Drawn on each rpm change, so looked up once per language.
+  const texts = useMemo(
+    () => ({
+      oil: t('display.oil.short'),
+      water: t('display.water.short'),
+      rpm: t('display.rpm.short'),
+      shift: t('display.shift.short'),
+    }),
+    [t]
+  );
   const [flash, setFlash] = useState(false);
   const [customShiftFlash, setCustomShiftFlash] = useState(false);
 
   const clampedRpm = Math.max(0, Math.min(rpm || 0, maxRpm));
 
-  // Calculate effective thresholds with fallbacks
-  const effectiveShiftRpm = gearRpmThresholds
-    ? gearRpmThresholds[0]
-    : shiftRpm || maxRpm * 0.9; // Use redline from car data
-  const effectiveBlinkRpm = gearRpmThresholds
-    ? gearRpmThresholds[0]
-    : blinkRpm || maxRpm * 0.97; // Use redline from car data
-  const blinkInterval = carData?.redlineBlinkInterval ?? 200;
-  const shouldBlink = clampedRpm >= effectiveBlinkRpm && blinkInterval > 0;
+  const bundledRedlineRpm = gearRpmThresholds?.[0];
+  // LMU guesses a shift point at 95% of the rev limit when a car has no known
+  // shift point. With no reported rev limit that guess sits above the car's
+  // bundled redline and can never be reached, so use the bundled threshold
+  // there. A known shift point still wins even above the bundled redline.
+  const effectiveShiftRpm =
+    shiftRpmIsEstimate &&
+    bundledRedlineRpm !== undefined &&
+    shiftRpm > bundledRedlineRpm
+      ? bundledRedlineRpm
+      : shiftRpm || (bundledRedlineRpm ?? maxRpm * 0.9);
+  // Blink from the shift point for every car; cars without their own blink
+  // cadence (283 of 343 LMU cars) get the 200ms default.
+  const blinkInterval = carData?.redlineBlinkInterval || 200;
+  const shouldBlink = clampedRpm >= effectiveShiftRpm;
+  const pitLimiter = !!(engineWarnings & EngineWarnings.PitSpeedLimiter);
 
   // Use car-specific LED count if available
   const effectiveNumLights =
     carData?.ledNumber || (ledColors ? ledColors.length - 1 : numLights);
+
+  const ledLabels = useMemo(
+    () =>
+      Array.from({ length: effectiveNumLights }, (_, i) =>
+        t('display.led.ariaLabel', { number: i + 1 })
+      ),
+    [t, effectiveNumLights]
+  );
 
   // Settings are keyed by the canonical bundled car ID.
   const carId = carData?.carId ?? carPath;
@@ -171,6 +198,10 @@ export const Tachometer = ({
       return ledIndex < activeLights;
     }
 
+    // At or above the shift point the whole bar lights, so the purple shift
+    // signal is the full bar for palette cars too.
+    if (clampedRpm >= effectiveShiftRpm) return true;
+
     // Car-specific: check if this LED's threshold is met
     const thresholdIndex = ledIndex + 1; // Skip redline (index 0)
     if (thresholdIndex < gearRpmThresholds.length) {
@@ -228,19 +259,22 @@ export const Tachometer = ({
   );
   const shouldShowRpmBox = showRpmText || hasCustomShiftPoints;
 
-  // Flash effect when RPM exceeds blink threshold
+  // Flash effect: the limiter pattern swaps at a slower cadence than the
+  // shift blink; the limiter wins while engaged. Depend only on the chosen
+  // cadence so crossing the shift point cannot restart the limiter timer.
+  const flashIntervalMs = pitLimiter ? 400 : shouldBlink ? blinkInterval : 0;
   useEffect(() => {
-    if (shouldBlink) {
-      const interval = setInterval(() => {
-        setFlash((prevFlash) => !prevFlash);
-      }, blinkInterval);
+    if (flashIntervalMs <= 0) return;
 
-      return () => {
-        clearInterval(interval);
-        setFlash(false);
-      };
-    }
-  }, [shouldBlink, blinkInterval]);
+    const interval = setInterval(() => {
+      setFlash((prevFlash) => !prevFlash);
+    }, flashIntervalMs);
+
+    return () => {
+      clearInterval(interval);
+      setFlash(false);
+    };
+  }, [flashIntervalMs]);
 
   // Custom shift point flash effect
   useEffect(() => {
@@ -257,6 +291,12 @@ export const Tachometer = ({
 
   // Determine the color for each LED
   const getLedColor = (index: number): string => {
+    // Pit limiter: LEDs alternate red and blue down the bar and the pattern
+    // swaps at a slower cadence than the shift signal.
+    if (pitLimiter) {
+      return (index + (flash ? 1 : 0)) % 2 === 0 ? '#ef4444' : '#3b82f6';
+    }
+
     // Always gray for inactive LEDs
     if (!isLedActive(index)) {
       return '#1f2937'; // Dark gray for inactive LEDs
@@ -268,13 +308,10 @@ export const Tachometer = ({
         ? '#' + argbColor.slice(3)
         : argbColor;
 
-    // Keep the car's LED palette visible through shift and redline states.
+    // The shift signal blinks white↔purple from the shift point for every
+    // car, palette included.
     if (shouldBlink) {
-      return flash ? '#ffffff' : (carColor ?? '#9333ea');
-    }
-
-    if (clampedRpm >= effectiveShiftRpm) {
-      return carColor ?? '#a855f7';
+      return flash ? '#ffffff' : '#9333ea';
     }
 
     if (carColor) return carColor;
@@ -352,19 +389,16 @@ export const Tachometer = ({
     <div
       className={`@container-[size] flex ${rpmOrientation === 'horizontal' ? 'flex-row' : rpmOrientation === 'top' ? 'flex-col-reverse' : 'flex-col'} justify-center items-center w-full h-full gap-2`}
     >
-      <div
-        id="ledcontainer"
-        className={`bg-slate-800/(--bg-opacity) flex relative items-center justify-center rounded-full`}
-        style={{
-          ['--bg-opacity' as string]: `${opacity ?? 80}%`,
-          padding: `4px min(40cqh, ${(42.5 / effectiveNumLights).toFixed(2)}cqw)`,
-        }}
-      >
+      {/* LEDs size to the 10-light baseline: fewer lights narrow the bar
+          instead of growing the LEDs; only >10 lights shrink to fit. Temp
+          boxes anchor to the full-width wrapper so a narrow bar cannot
+          crowd them together. */}
+      <div className="relative flex w-full justify-center">
         {/* OIL — defaults to the left of the bar, swappable */}
         {showOilTemp &&
           renderTempBox(
             'oil',
-            'OIL',
+            texts.oil,
             oilTemp,
             oilWarning,
             oilTempPosition,
@@ -376,7 +410,7 @@ export const Tachometer = ({
         {showWaterTemp &&
           renderTempBox(
             'water',
-            'H₂O',
+            texts.water,
             waterTemp,
             waterWarning,
             waterTempPosition,
@@ -384,54 +418,68 @@ export const Tachometer = ({
             waterEdgeOffset
           )}
 
-        {Array.from({ length: effectiveNumLights }, (_, i) => (
-          <div
-            key={i}
-            className="aspect-square p-0.5"
-            style={{
-              width: `min(80cqh, ${(85 / effectiveNumLights).toFixed(2)}cqw)`,
-            }}
-          >
+        <div
+          id="ledcontainer"
+          className={`bg-slate-800/(--bg-opacity) flex relative items-center justify-center rounded-full`}
+          style={{
+            ['--bg-opacity' as string]: `${opacity ?? 80}%`,
+            padding: `4px min(40cqh, ${(42.5 / Math.max(effectiveNumLights, 10)).toFixed(2)}cqw)`,
+          }}
+        >
+          {ledLabels.map((label, i) => (
             <div
-              className="rounded-full w-full h-full border border-gray-600 transition-all duration-300"
+              key={i}
+              className="aspect-square p-0.5"
               style={{
-                backgroundColor: getLedColor(i),
-                boxShadow: isLedActive(i)
-                  ? `0 0 4px ${getLedColor(i)}`
-                  : 'none',
+                width: `min(80cqh, ${(85 / Math.max(effectiveNumLights, 10)).toFixed(2)}cqw)`,
               }}
-              aria-label={`LED ${i + 1}`}
-            />
-          </div>
-        ))}
+            >
+              <div
+                className={`rounded-full w-full h-full border border-gray-600${
+                  shouldBlink || pitLimiter
+                    ? ''
+                    : ' transition-all duration-300'
+                }`}
+                style={{
+                  backgroundColor: getLedColor(i),
+                  boxShadow:
+                    pitLimiter || isLedActive(i)
+                      ? `0 0 4px ${getLedColor(i)}`
+                      : 'none',
+                }}
+                aria-label={label}
+              />
+            </div>
+          ))}
 
-        {shouldShowRpmBox && rpmOrientation === 'horizontal' && (
-          <div
-            id="rpm-text"
-            className={`bg-slate-800/(--bg-opacity) text-2xl absolute right-[-8em] flex min-w-[6em] font-mono font-bold text-white px-4 mx-2 rounded-lg transition-colors duration-200 whitespace-nowrap justify-center items-center`}
-            style={{
-              ...getRpmBoxStyle(),
-              height: '2em',
-              ['--bg-opacity' as string]: `${opacity ?? 80}%`,
-            }}
-          >
-            {showRpmText && (
-              <>
-                {shouldShowCustomShift ? (
-                  <span className="font-bold">SHIFT</span>
-                ) : (
-                  <>
-                    {Math.round(clampedRpm).toLocaleString('en-US')}
-                    <span className="text-[0.6em] ml-2">RPM</span>
-                  </>
-                )}
-              </>
-            )}
-            {!showRpmText && shouldShowCustomShift && (
-              <span className="font-bold">SHIFT</span>
-            )}
-          </div>
-        )}
+          {shouldShowRpmBox && rpmOrientation === 'horizontal' && (
+            <div
+              id="rpm-text"
+              className={`bg-slate-800/(--bg-opacity) text-2xl absolute right-[-8em] flex min-w-[6em] font-mono font-bold text-white px-4 mx-2 rounded-lg transition-colors duration-200 whitespace-nowrap justify-center items-center`}
+              style={{
+                ...getRpmBoxStyle(),
+                height: '2em',
+                ['--bg-opacity' as string]: `${opacity ?? 80}%`,
+              }}
+            >
+              {showRpmText && (
+                <>
+                  {shouldShowCustomShift ? (
+                    <span className="font-bold">{texts.shift}</span>
+                  ) : (
+                    <>
+                      {Math.round(clampedRpm).toLocaleString('en-US')}
+                      <span className="text-[0.6em] ml-2">{texts.rpm}</span>
+                    </>
+                  )}
+                </>
+              )}
+              {!showRpmText && shouldShowCustomShift && (
+                <span className="font-bold">{texts.shift}</span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {shouldShowRpmBox && rpmOrientation !== 'horizontal' && (
@@ -447,17 +495,17 @@ export const Tachometer = ({
           {showRpmText && (
             <>
               {shouldShowCustomShift ? (
-                <span className="font-bold">SHIFT</span>
+                <span className="font-bold">{texts.shift}</span>
               ) : (
                 <>
                   {Math.round(clampedRpm).toLocaleString('en-US')}
-                  <span className="text-[0.6em] ml-2">RPM</span>
+                  <span className="text-[0.6em] ml-2">{texts.rpm}</span>
                 </>
               )}
             </>
           )}
           {!showRpmText && shouldShowCustomShift && (
-            <span className="font-bold">SHIFT</span>
+            <span className="font-bold">{texts.shift}</span>
           )}
         </div>
       )}

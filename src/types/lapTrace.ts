@@ -279,6 +279,8 @@ export interface LapTraceRecord {
  * produce a LapTraceRecord.
  */
 export interface LapTraceView extends LapTraceRecord {
+  /** The length the lap was stored with, when it was rescaled to this track. */
+  storedTrackLengthM?: number;
   /** Min/max over the samples, for speed normalisation. */
   speedMinMs: number;
   speedMaxMs: number;
@@ -316,6 +318,31 @@ export interface IbtLapSamples {
   gear: Float32Array;
   /** 0 | 1 */
   absActive: Float32Array;
+}
+
+/** Why the main process could not hand over a lap from an .ibt file. */
+export type IbtImportErrorCode =
+  | 'unreadable'
+  | 'bad-signature'
+  | 'unsupported-version'
+  | 'truncated'
+  | 'missing-channels'
+  | 'no-session-info'
+  | 'no-valid-lap'
+  | 'lap-too-large';
+
+/** `failed` is an unexpected error, with the details in the log. */
+export type LapTraceImportErrorCode =
+  IbtImportErrorCode | 'failed' | 'csv-unreadable';
+
+/**
+ * A picked file that could not be imported. A code rather than a sentence,
+ * because the window that shows it words it in its own language.
+ */
+export interface LapTraceImportFailure {
+  error: LapTraceImportErrorCode;
+  /** For the sentence, such as the missing channels. */
+  values?: Record<string, string | number>;
 }
 
 /**
@@ -400,6 +427,32 @@ export interface Garage61SearchInfo {
   carId: number;
 }
 
+export const DETECTED_CORNERS_SCHEMA_VERSION = 1;
+
+/** A corner found from the driver's braking, in metres along the lap. */
+export interface DetectedCorner {
+  /** Where the driver brakes for it. */
+  brakeM: number;
+  /** Where the car is slowest: moves less from lap to lap than the braking. */
+  slowestM: number;
+  /** Clean laps in a row it was seen on, 1 to 3. At 3 it is a corner. */
+  laps: number;
+}
+
+export interface DetectedCorners {
+  /** In lap order, the ones still being confirmed included. */
+  corners: readonly DetectedCorner[];
+  /** Clean laps judged, up to 3. */
+  laps: number;
+}
+
+/** The corners detected on one track with one car, as stored. */
+export interface DetectedCornersRecord extends DetectedCorners {
+  schemaVersion: number;
+  trackConfigName: string;
+  trackLengthM: number;
+}
+
 export interface LapTraceBridge {
   /**
    * A stored lap, or null when there is none. A file that exists but cannot
@@ -434,7 +487,9 @@ export interface LapTraceBridge {
    * renderer turns the returned samples into a LapTraceRecord (ibtLapImport),
    * mirroring the Garage 61 CSV path.
    */
-  pickAndParseIbtLap: () => Promise<IbtImportResult | null>;
+  pickAndParseIbtLap: () => Promise<
+    IbtImportResult | LapTraceImportFailure | null
+  >;
 
   /**
    * Fetch a lap from the Garage 61 API. Lives in main rather than the renderer
@@ -453,7 +508,9 @@ export interface LapTraceBridge {
    * I/O, since the CSV domain logic lives under src/frontend/domain and is
    * not importable from src/app.
    */
-  pickGarage61Csv: () => Promise<{ fileName: string; csvText: string } | null>;
+  pickGarage61Csv: () => Promise<
+    { fileName: string; csvText: string } | LapTraceImportFailure | null
+  >;
 
   /**
    * Tell every window to reload its currently-selected reference lap. The
@@ -498,6 +555,18 @@ export interface LapTraceBridge {
 
   /** Current, or most recently driven, session identity for Garage 61 search. */
   getGarage61SearchInfo: () => Promise<Garage61SearchInfo | null>;
+
+  /** The corners detected on a track with a car, or null when none are saved. */
+  getDetectedCorners?: (
+    trackId: number,
+    carPath: string
+  ) => Promise<DetectedCornersRecord | null>;
+
+  saveDetectedCorners?: (
+    trackId: number,
+    carPath: string,
+    record: DetectedCornersRecord
+  ) => Promise<void>;
 
   getSessionBestLap: () => Promise<LapTraceRecord | null>;
   clearSessionBest: (keyId: string) => Promise<boolean>;

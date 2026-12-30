@@ -1,5 +1,10 @@
 import { ipcMain } from 'electron';
+import { isDetectedCornersRecord } from '@irdashies/shared/lapTrace/detectedCornersRecord';
 import { clearLapTrace, getLapTrace, saveLapTrace } from '../storage/lapTraces';
+import {
+  getDetectedCorners,
+  saveDetectedCorners,
+} from '../storage/detectedCorners';
 import {
   getGarage61LastFolder,
   setGarage61LastFolder,
@@ -14,6 +19,7 @@ import {
 import {
   LAP_TRACE_SCHEMA_VERSION,
   MAX_LAP_SAMPLES,
+  type LapTraceImportFailure,
   type LapTraceRecord,
   type LapTraceSource,
   type Session,
@@ -238,9 +244,8 @@ export const setupLapTraceBridge = (overlayManager?: OverlayManager) => {
     return {
       trackId,
       carPath,
-      trackName:
-        weekend?.TrackDisplayName || weekend?.TrackName || 'this track',
-      carName: player?.CarScreenName || 'this car',
+      trackName: weekend?.TrackDisplayName || weekend?.TrackName || '',
+      carName: player?.CarScreenName || '',
       hasBest,
       hasSessionBest: hasSessionBest === true,
       sessionBestKey: sessionBestKey?.id ?? null,
@@ -360,6 +365,31 @@ export const setupLapTraceBridge = (overlayManager?: OverlayManager) => {
     }
   );
 
+  ipcMain.handle(
+    'lapTrace:getDetectedCorners',
+    (_, trackId: unknown, carPath: unknown) => {
+      if (!isCarKey({ trackId, carPath })) {
+        throw new TypeError('Invalid payload for lapTrace:getDetectedCorners');
+      }
+      return getDetectedCorners(trackId as number, carPath as string);
+    }
+  );
+
+  ipcMain.handle(
+    'lapTrace:saveDetectedCorners',
+    async (_, trackId: unknown, carPath: unknown, record: unknown) => {
+      if (!isCarKey({ trackId, carPath }) || !isDetectedCornersRecord(record)) {
+        throw new TypeError('Invalid payload for lapTrace:saveDetectedCorners');
+      }
+      try {
+        await saveDetectedCorners(trackId as number, carPath as string, record);
+      } catch (e) {
+        logger.error('[Main] Failed to save detected corners:', e);
+        throw e;
+      }
+    }
+  );
+
   // N4/R4.3 note: the file path is chosen by the user through
   // dialog.showOpenDialog and never crosses the IPC boundary — the renderer
   // only receives the parsed best-lap result. There is no caller-supplied path
@@ -398,12 +428,16 @@ export const setupLapTraceBridge = (overlayManager?: OverlayManager) => {
       // Logged as basename only (R11.4) — never the absolute path.
       const fileName = path.basename(chosen);
       if (e instanceof IbtImportError) {
-        logger.warn(`[Main] .ibt import failed (${fileName}): ${e.code}`);
-        // Surface the clean, user-facing message; keep the original as cause.
-        throw new Error(e.message, { cause: e });
+        logger.warn(
+          `[Main] .ibt import failed (${fileName}): ${e.code}, ${e.message}`
+        );
+        return {
+          error: e.code,
+          values: e.values,
+        } satisfies LapTraceImportFailure;
       }
       logger.error(`[Main] .ibt import errored (${fileName}):`, e);
-      throw new Error('Could not import the selected .ibt file', { cause: e });
+      return { error: 'failed' } satisfies LapTraceImportFailure;
     }
   });
 
@@ -455,7 +489,7 @@ export const setupLapTraceBridge = (overlayManager?: OverlayManager) => {
     } catch (e) {
       // Logged as basename only (R11.4) — never the absolute path.
       logger.error(`[Main] Failed to read Garage 61 CSV (${fileName}):`, e);
-      throw new Error('Could not read the selected file', { cause: e });
+      return { error: 'csv-unreadable' } satisfies LapTraceImportFailure;
     }
   });
 };

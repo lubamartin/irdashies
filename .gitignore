@@ -66,6 +66,9 @@ typings/
 # dotenv environment variables file
 .env
 .env.test
+.env.staging.local
+.env.api.local
+.env.community.local
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
@@ -138,3 +141,7 @@ docs/GANTRY_LAP_GRAPH_PLAN.md
 # Python bytecode from the telemetry tooling
 __pycache__/
 *.pyc
+
+# local helper script and graphify output
+install-irdashies.ps1
+graphify-out/

@@ -9,6 +9,7 @@ import {
   isPitLaneDataEditing,
   resumePitLaneDataLearning,
 } from '../storage/pitLaneData';
+import { getCommunityPitMarkers } from '../storage/pitTimingCatalogue';
 import { PitLaneProcessor } from '../processors/PitLaneProcessor';
 import logger from '../logger';
 import type {
@@ -19,6 +20,7 @@ import type {
 } from '@irdashies/types';
 import type { OverlayManager } from '../overlayManager';
 import type { ChannelBus } from './channelBus';
+import { mainText } from '../i18n/mainLanguage';
 import { DEMO_PIT_LANE, DEMO_TRACK_ID } from '../demo/demoPitLane';
 
 const isTrackId = (value: unknown): value is string =>
@@ -43,6 +45,7 @@ const isUpdate = (
 
 export type MainPitLaneBridge = PitLaneBridge & {
   refreshCalibrations(): Promise<void>;
+  refreshCommunity(trackId: string): Promise<void>;
   onSession(session: Session): void;
   onFrame(frame: Telemetry): void;
   resetLearning(): void;
@@ -89,6 +92,8 @@ export const createPitLaneBridge = (
         ? { ...DEMO_PIT_LANE }
         : null
       : getPitLaneDataForTrack(trackId);
+  const communityFor = (id: string) =>
+    isDemoMode() ? undefined : getCommunityPitMarkers(id);
   const publishReset = (
     trackId: string,
     data: Awaited<ReturnType<typeof calibrationFor>>
@@ -101,6 +106,7 @@ export const createPitLaneBridge = (
       sourceId,
       revision,
       data,
+      community: communityFor(trackId),
     });
   };
   const currentTrack = () => {
@@ -113,7 +119,9 @@ export const createPitLaneBridge = (
     return {
       trackId,
       trackName:
-        weekend?.TrackDisplayName || weekend?.TrackName || `Track ${trackId}`,
+        weekend?.TrackDisplayName ||
+        weekend?.TrackName ||
+        mainText()('pitLane.track', { id: trackId }),
     };
   };
 
@@ -144,7 +152,21 @@ export const createPitLaneBridge = (
           changes.pitExitPct = update.pitExitPct;
           changes.pitExitSource = 'confirmed';
         }
-        if (!changes.pitEntrySource && !changes.pitExitSource) return;
+        if (
+          update.pitRoadEntryPct != null &&
+          saved?.pitRoadEntrySource !== 'manual'
+        ) {
+          changes.pitRoadEntryPct = update.pitRoadEntryPct;
+          changes.pitRoadEntrySource = 'confirmed';
+        }
+        if (
+          update.pitRoadExitPct != null &&
+          saved?.pitRoadExitSource !== 'manual'
+        ) {
+          changes.pitRoadExitPct = update.pitRoadExitPct;
+          changes.pitRoadExitSource = 'confirmed';
+        }
+        if (!Object.keys(changes).length) return;
         if (await updatePitLaneDataForTrack(trackId, changes)) {
           publishReset(trackId, await calibrationFor(trackId));
         }
@@ -166,6 +188,7 @@ export const createPitLaneBridge = (
           sourceId,
           revision: revisions.get(trackId) ?? 0,
           data: await calibrationFor(trackId),
+          community: communityFor(trackId),
         };
       });
     },
@@ -196,7 +219,11 @@ export const createPitLaneBridge = (
       const data = await serialize(() => calibrationFor(track.trackId));
       return {
         ...track,
-        hasCalibration: data?.pitEntryPct != null || data?.pitExitPct != null,
+        hasCalibration:
+          data?.pitEntryPct != null ||
+          data?.pitExitPct != null ||
+          data?.pitRoadEntryPct != null ||
+          data?.pitRoadExitPct != null,
         learningPaused: isPitLaneDataEditing(),
       };
     },
@@ -257,6 +284,12 @@ export const createPitLaneBridge = (
             isDemoMode() ? await calibrationFor(trackId) : data
           );
         }
+      });
+    },
+    async refreshCommunity(trackId) {
+      if (!revisions.has(trackId) || isDemoMode()) return;
+      await serialize(async () => {
+        publishReset(trackId, await calibrationFor(trackId));
       });
     },
     async refreshCalibrations() {

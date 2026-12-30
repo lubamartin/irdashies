@@ -4,6 +4,8 @@ import {
 } from '@irdashies/utils/lapTrace/importedLapSlots';
 import { create, type StoreApi } from 'zustand';
 import type {
+  DetectedCorner,
+  DetectedCorners,
   LapInvalidReason,
   LapTraceBridge,
   LapTraceRecord,
@@ -12,7 +14,11 @@ import type {
   SessionBestLapSnapshot,
   LapTraceView,
 } from '@irdashies/types';
-import { LAP_TRACE_SCHEMA_VERSION, MAX_LAP_SAMPLES } from '@irdashies/types';
+import {
+  DETECTED_CORNERS_SCHEMA_VERSION,
+  LAP_TRACE_SCHEMA_VERSION,
+  MAX_LAP_SAMPLES,
+} from '@irdashies/types';
 import logger from '@irdashies/utils/logger';
 import { leagueDriverName } from '../SessionStore/leagueView';
 import {
@@ -34,10 +40,15 @@ import { hydrateLapTrace } from '@irdashies/utils/lapTrace/hydrateLapTrace';
 import {
   type PedalEventTracker,
   createPedalEventTracker,
+  deriveEvents,
   pedalEventTrackerPush,
   resetPedalEventTracker,
 } from '@irdashies/utils/lapTrace/pedalEvents';
 import { parseGarage61Csv } from '@irdashies/utils/lapTrace/garage61CsvImport';
+import {
+  importFailureText,
+  type LapTraceText,
+} from '@irdashies/utils/lapTrace/lapTraceText';
 import { ibtSamplesToLapTrace } from '@irdashies/utils/lapTrace/ibtLapImport';
 import type {
   SamplePoint,
@@ -47,6 +58,14 @@ import {
   OptimalLapTracker,
   crossingPoint,
 } from '@irdashies/domain/lapTrace/optimalLapTracker';
+import {
+  NO_DETECTED_CORNERS,
+  detectionLaps,
+  isConfirmed,
+  isLapJudged,
+  judgeLap,
+  rescaleCorners,
+} from '@irdashies/domain/lapTrace/detectedCorners';
 
 declare global {
   interface Window {
@@ -68,11 +87,10 @@ declare global {
  * buffer can keep being reused.
  */
 
-export const SESSION_BEST_WAITING_MESSAGE =
-  'Waiting for a clean lap by a driver in your car';
+/** Keys of the Lap Trace texts, like every `referenceError`. */
+export const SESSION_BEST_WAITING_KEY = 'reference.waitingForCleanLap';
 
-export const SESSION_BEST_NEEDS_APP_MESSAGE =
-  'The session best is only shown in the desktop overlay';
+export const SESSION_BEST_NEEDS_APP_KEY = 'reference.sessionBestDesktopOnly';
 
 export const SESSION_BEST_NOTICE_MS = 4000;
 
@@ -87,22 +105,7 @@ export interface SessionBestNotice {
  * source. It can record and show a lap driven in that view, but the stored and
  * imported laps live on disk behind IPC that only the desktop app has.
  */
-export const IMPORTED_LAP_NEEDS_APP_MESSAGE =
-  'Imported laps are only shown in the desktop overlay';
-
-/**
- * Electron wraps whatever an IPC handler throws as "Error invoking remote
- * method '<channel>': <original>". The channel is an internal name that means
- * nothing to a driver and buries the sentence that does, so it is stripped
- * before the message is shown.
- */
-const unwrapIpcError = (error: unknown, fallback: string): string => {
-  if (!(error instanceof Error) || !error.message) return fallback;
-  const unwrapped = /^Error invoking remote method '[^']*':\s*([\s\S]*)$/.exec(
-    error.message
-  );
-  return (unwrapped?.[1] ?? error.message).trim() || fallback;
-};
+export const IMPORTED_LAP_NEEDS_APP_KEY = 'reference.importedDesktopOnly';
 
 /**
  * How much of a finished lap is carried past the start/finish line for the
@@ -136,6 +139,7 @@ export interface LapTraceState {
 
   activeLap: ActiveLap | null;
   referenceLap: LapTraceView | null;
+  /** Key of the Lap Trace text that says why there is no reference. */
   referenceError: string | null;
   demoReference: {
     lap: LapTraceView;
@@ -171,6 +175,16 @@ export interface LapTraceState {
 
   pendingReference: LapTraceView | null;
   sessionBestNotice: SessionBestNotice | null;
+
+  /**
+   * Corners detected from the driver's braking on this track and car, the
+   * confirmed ones only. The same array until one is added or removed.
+   */
+  detectedCorners: readonly DetectedCorner[];
+  /** Clean laps towards the first confirmed corner; see detectionLaps. */
+  detectionLaps: number;
+  /** Whether every segment of the optimal lap has a time. */
+  optimalComplete: boolean;
 
   receiveSessionBest: (
     bridge: LapTraceBridge | undefined,
@@ -223,7 +237,7 @@ export interface LapTraceState {
         car?: string;
         track?: string;
       }
-    | { ok: false; error: string }
+    | { ok: false; error: LapTraceText }
     | { ok: 'cancelled' }
   >;
 
@@ -243,7 +257,7 @@ export interface LapTraceState {
         car?: string;
         track?: string;
       }
-    | { ok: false; error: string }
+    | { ok: false; error: LapTraceText }
     | { ok: 'cancelled' }
   >;
 
@@ -270,6 +284,24 @@ export interface LapTraceState {
    * corners. An empty list stops building it.
    */
   setOptimalSegments: (spans: readonly SegmentSpan[]) => void;
+
+  /**
+   * Detect corners from the laps driven, for a track without corner data, or
+   * null to stop. `minPeak` is the Minimum Brake Pressure setting.
+   */
+  setCornerDetection: (options: { minPeak: number } | null) => void;
+
+  /**
+   * Re-read the stored corners before this window starts saving them. They
+   * replace the ones detected here; those are saved when nothing is stored.
+   */
+  reloadDetectedCorners: (bridge: LapTraceBridge | undefined) => Promise<void>;
+
+  /**
+   * Abandon a corner re-read still in flight when this window stops saving
+   * them, so its result can no longer write. The corners known here stay.
+   */
+  cancelDetectedCornersReload: () => void;
 
   /**
    * Delete the optimal lap for the track/car currently loaded and start it
@@ -357,7 +389,7 @@ function snapshotActiveLap(
 function adaptStoredRecord(
   record: LapTraceRecord,
   state: LapTraceState
-): LapTraceRecord | null {
+): (LapTraceRecord & Pick<LapTraceView, 'storedTrackLengthM'>) | null {
   if (record.schemaVersion !== LAP_TRACE_SCHEMA_VERSION) {
     logger.info(
       `[LapTrace] Ignoring saved lap from schema ${record.schemaVersion}`
@@ -386,6 +418,7 @@ function adaptStoredRecord(
     return {
       ...record,
       trackLengthM: state.trackLengthM,
+      storedTrackLengthM: record.trackLengthM,
       samples: scaleDistances(
         record.samples,
         state.trackLengthM / record.trackLengthM
@@ -436,6 +469,145 @@ function saveOptimalRecord(
     .catch((e: Error) =>
       logger.error('[LapTrace] Failed to save optimal lap', e)
     );
+}
+
+/** Set while the track has no corner data of its own. */
+let cornerDetection: { minPeak: number } | null = null;
+/**
+ * The corners known on this track and car, the ones still being confirmed
+ * included. The store shows them once the lap line's work is done, so the
+ * optimal lap is not cut differently before the finished lap is merged in.
+ */
+let knownCorners: DetectedCorners = NO_DETECTED_CORNERS;
+let cornersToShow = false;
+/**
+ * False until the stored corners have been read, and during any later read of
+ * them: no lap is judged meanwhile, so no result can replace one.
+ */
+let cornersLoaded = false;
+/** False when that read failed: what is stored must not be overwritten. */
+let cornersSavable = false;
+/**
+ * The reads of the stored corners for this track and car, numbered as they
+ * begin. More than one is in flight when this window starts saving during the
+ * session's first read, and they can end in any order.
+ */
+const newCornerReads = () => ({
+  begun: 0,
+  inFlight: 0,
+  /** The read the known corners come from; an older one is dropped. */
+  installed: 0,
+  /** Re-reads up to this one were abandoned. */
+  abandoned: 0,
+});
+let cornerReads = newCornerReads();
+/**
+ * The fastest clean lap since the session began. Laps are judged against it
+ * while no best is known: reading it failed or is not done, or it was cleared.
+ */
+let fastestCleanLapSec = Number.POSITIVE_INFINITY;
+
+const showKnownCorners = (
+  set: StoreApi<LapTraceState>['setState'],
+  get: StoreApi<LapTraceState>['getState']
+) => {
+  cornersToShow = false;
+  const shown = get().detectedCorners;
+  const confirmed = knownCorners.corners.filter(isConfirmed);
+  const unchanged =
+    shown.length === confirmed.length &&
+    shown.every(
+      (corner, i) =>
+        corner.brakeM === confirmed[i].brakeM &&
+        corner.slowestM === confirmed[i].slowestM
+    );
+  set({
+    detectedCorners: unchanged ? shown : confirmed,
+    detectionLaps: detectionLaps(knownCorners),
+  });
+};
+
+function saveKnownCorners(
+  bridge: LapTraceBridge | undefined,
+  { trackId, trackConfigName, carPath, trackLengthM }: LapTraceState
+) {
+  if (!cornersSavable || trackId === null) return;
+  bridge
+    ?.saveDetectedCorners?.(trackId, carPath, {
+      schemaVersion: DETECTED_CORNERS_SCHEMA_VERSION,
+      trackConfigName,
+      trackLengthM,
+      ...knownCorners,
+    })
+    .catch((e: Error) =>
+      logger.error('[LapTrace] Failed to save detected corners', e)
+    );
+}
+
+async function readStoredCorners(
+  bridge: LapTraceBridge,
+  { trackId, trackConfigName, carPath, trackLengthM }: LapTraceState
+): Promise<DetectedCorners | null> {
+  if (trackId === null) return null;
+  const stored = await bridge.getDetectedCorners?.(trackId, carPath);
+  if (!stored) return null;
+  if (
+    stored.trackConfigName &&
+    trackConfigName &&
+    stored.trackConfigName !== trackConfigName
+  ) {
+    logger.info(
+      `[LapTrace] Ignoring corners detected on another track config (${stored.trackConfigName})`
+    );
+    return null;
+  }
+  return rescaleCorners(
+    { corners: stored.corners, laps: stored.laps },
+    trackLengthM / stored.trackLengthM
+  );
+}
+
+/** Read the stored corners; `reread` when this window starts saving them. */
+async function loadCorners(
+  set: StoreApi<LapTraceState>['setState'],
+  get: StoreApi<LapTraceState>['getState'],
+  bridge: LapTraceBridge,
+  reread: boolean
+) {
+  const reads = cornerReads;
+  const read = ++reads.begun;
+  reads.inFlight++;
+  cornersLoaded = false;
+  let stored: DetectedCorners | null = null;
+  let failure: unknown;
+  try {
+    stored = await readStoredCorners(bridge, get());
+  } catch (e) {
+    failure = e ?? new Error('unknown');
+  }
+  if (reads !== cornerReads) return;
+  reads.inFlight--;
+  cornersLoaded = reads.inFlight === 0;
+  if (read < reads.installed || (reread && read <= reads.abandoned)) return;
+  if (failure) {
+    cornersSavable = false;
+    logger.warn('[LapTrace] Failed to load detected corners', failure);
+    return;
+  }
+  reads.installed = read;
+  cornersSavable = true;
+  if (stored) {
+    knownCorners = stored;
+    // Right after the line the finished lap may still wait to be merged into
+    // the optimal lap; collectPlayerFrame then shows them once it is.
+    cornersToShow = true;
+    const lap = get().activeLap;
+    if (!lap || !optimal.hasUnmergedLaps(lap.lapSerial)) {
+      showKnownCorners(set, get);
+    }
+  } else if (knownCorners.laps > 0) {
+    saveKnownCorners(bridge, get());
+  }
 }
 
 type LapFinishingListener = (
@@ -589,6 +761,32 @@ let optimalTaskToken = 0;
  */
 let optimalWriteGeneration = 0;
 
+/**
+ * Judge a finished clean lap for corners, in an idle frame. The result is saved
+ * there, so a quit loses nothing, and shown from collectPlayerFrame.
+ */
+function detectCornersLater(
+  get: StoreApi<LapTraceState>['getState'],
+  bridge: LapTraceBridge | undefined,
+  { samples, trackLengthM }: LapTraceRecord,
+  { minPeak }: { minPeak: number },
+  mayRemove: boolean
+) {
+  const generation = sessionGeneration;
+  const writeAt = optimalWriteGeneration;
+  later(() => {
+    if (generation !== sessionGeneration || !cornersLoaded) return;
+    knownCorners = judgeLap(
+      knownCorners,
+      { samples, events: deriveEvents(samples), trackLengthM },
+      minPeak,
+      mayRemove
+    );
+    cornersToShow = true;
+    if (writeAt === optimalWriteGeneration) saveKnownCorners(bridge, get());
+  });
+}
+
 function saveBestRecord(
   bridge: LapTraceBridge | undefined,
   record: LapTraceRecord
@@ -671,7 +869,7 @@ function createLapImportActions(
       await get().discardImportedLap(bridge, kind);
       return {
         ok: false as const,
-        error: unwrapIpcError(error, 'Could not save the imported lap'),
+        error: { key: 'reference.saveFailed' },
       };
     }
     const state = get();
@@ -694,7 +892,7 @@ function createLapImportActions(
 
   return {
     importGarage61Lap: async (bridge) => {
-      const fail = async (error: string) => {
+      const fail = async (error: LapTraceText) => {
         await get().discardImportedLap(bridge, 'garage61');
         return { ok: false as const, error };
       };
@@ -704,21 +902,25 @@ function createLapImportActions(
         picked = await bridge.pickGarage61Csv();
       } catch (e) {
         logger.warn('[LapTrace] Garage 61 file picker failed', e);
-        return fail(unwrapIpcError(e, 'Could not open the file picker'));
+        return fail({ key: 'reference.filePickerFailed' });
       }
       if (!picked) return { ok: 'cancelled' };
+      if ('error' in picked) return fail(importFailureText(picked));
 
       const result = parseGarage61Csv(picked.csvText, picked.fileName);
       if (!result.ok) {
-        logger.warn(`[LapTrace] Garage 61 CSV parse failed: ${result.message}`);
-        return fail(result.message);
+        logger.warn(
+          `[LapTrace] Garage 61 CSV parse failed: ${result.error.key}`,
+          result.error.values
+        );
+        return fail(result.error);
       }
 
       return saveImportedLap(bridge, 'garage61', result.record);
     },
 
     importIbtLap: async (bridge) => {
-      const fail = async (error: string) => {
+      const fail = async (error: LapTraceText) => {
         await get().discardImportedLap(bridge, 'manual');
         return { ok: false as const, error };
       };
@@ -728,19 +930,24 @@ function createLapImportActions(
         result = await bridge.pickAndParseIbtLap();
       } catch (e) {
         logger.warn('[LapTrace] .ibt import failed', e);
-        return fail(unwrapIpcError(e, 'Could not import the .ibt file'));
+        return fail({ key: 'reference.ibtImportFailed' });
       }
       if (!result) return { ok: 'cancelled' };
+      if ('error' in result) return fail(importFailureText(result));
 
-      let record: LapTraceRecord;
+      let lap;
       try {
-        record = ibtSamplesToLapTrace(result);
+        lap = ibtSamplesToLapTrace(result);
       } catch (e) {
         logger.warn('[LapTrace] Failed to build lap from .ibt samples', e);
-        return fail(unwrapIpcError(e, 'The .ibt lap could not be processed'));
+        return fail({ key: 'reference.ibtProcessFailed' });
+      }
+      if (!lap.ok) {
+        logger.warn(`[LapTrace] Unusable .ibt lap: ${lap.error.key}`);
+        return fail(lap.error);
       }
 
-      const saved = await saveImportedLap(bridge, 'manual', record);
+      const saved = await saveImportedLap(bridge, 'manual', lap.record);
       return saved.ok ? { ...saved, fileName: result.fileName } : saved;
     },
   };
@@ -762,6 +969,9 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
   pendingBest: null,
   pendingReference: null,
   sessionBestNotice: null,
+  detectedCorners: NO_DETECTED_CORNERS.corners,
+  detectionLaps: 0,
+  optimalComplete: false,
 
   initialize: async (
     bridge,
@@ -783,6 +993,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
     promotedBest = null;
     reloadingBest = false;
     heldBest = null;
+    fastestCleanLapSec = Number.POSITIVE_INFINITY;
     referenceGeneration++;
 
     // The segments come from the track's corners and length, supplied by the
@@ -799,7 +1010,23 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
     }
     optimal.clear();
 
+    // A new session on the same track with the same car keeps its corners.
+    const sameCorners =
+      cornersLoaded &&
+      before.trackId === trackId &&
+      before.trackConfigName === trackConfigName &&
+      before.carPath === carPath &&
+      before.trackLengthM === trackLengthM;
+    if (!sameCorners) {
+      knownCorners = NO_DETECTED_CORNERS;
+      cornersLoaded = false;
+      cornersSavable = false;
+      cornerReads = newCornerReads();
+    }
+    showKnownCorners(set, get);
+
     set({
+      optimalComplete: false,
       trackId,
       trackConfigName,
       carPath,
@@ -820,8 +1047,16 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
     // faster stored one simply by finishing before the read did.
     if (!bridge) {
       // No persistence at all, so there is no stored lap to protect.
+      cornersLoaded = true;
       set({ bestLapLoaded: true });
       return;
+    }
+
+    if (!sameCorners) {
+      void loadCorners(set, get, bridge, false);
+    } else if (!cornersSavable) {
+      // The last read failed: try again, so this session can save them.
+      void get().reloadDetectedCorners(bridge);
     }
 
     // The optimal lap carries on from the one stored for this track and car,
@@ -838,6 +1073,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
         if (optimalReload !== optimalReloadGeneration) return;
         const adapted = stored ? adaptStoredRecord(stored, get()) : null;
         optimal.seed(adapted && adapted.lapTimeSec > 0 ? adapted : null);
+        set({ optimalComplete: optimal.isComplete });
       })
       .catch((e: unknown) => {
         if (generation !== sessionGeneration) return;
@@ -922,7 +1158,32 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
 
     if (step.notify) set({ activeLap: lap });
 
+    // Measured against the best lap before this one.
+    if (finalised) {
+      // Without a known best (not read, cleared or none stored) the fastest
+      // lap of the session stands in. That may be a slow one itself, or there
+      // is none and any lap passes, so such a lap must not remove corners.
+      const mayRemove =
+        state.bestLapLoaded && Number.isFinite(state.bestLapTimeSec);
+      const bestSec = mayRemove
+        ? state.bestLapTimeSec
+        : Math.min(state.bestLapTimeSec, fastestCleanLapSec);
+      if (cornerDetection && isLapJudged(lastLapTime, bestSec)) {
+        detectCornersLater(
+          get,
+          bridge,
+          finalised.payload,
+          cornerDetection,
+          mayRemove
+        );
+      }
+      if (lastLapTime > 0 && lastLapTime < fastestCleanLapSec) {
+        fastestCleanLapSec = lastLapTime;
+      }
+    }
+
     if (sample.sessionTime >= 0 && optimal.observe(lap, sample.sessionTime)) {
+      if (!get().optimalComplete) set({ optimalComplete: true });
       // Stitching the optimal lap together takes several milliseconds, and
       // the tracker keeps what it stitches from, so it waits for an idle
       // frame and is saved there; showing it takes another. A clear or a new
@@ -962,6 +1223,14 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
       });
     }
 
+    if (
+      cornersToShow &&
+      idleTasks.length === 0 &&
+      !optimal.hasUnmergedLaps(lap.lapSerial)
+    ) {
+      showKnownCorners(set, get);
+    }
+
     const pendingReference = state.pendingReference;
     if (
       pendingReference &&
@@ -988,7 +1257,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
       set({
         referenceLap: null,
         pendingReference: null,
-        referenceError: SESSION_BEST_WAITING_MESSAGE,
+        referenceError: SESSION_BEST_WAITING_KEY,
       });
       return;
     }
@@ -1052,7 +1321,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
       if (!bridge) {
         set({
           referenceLap: null,
-          referenceError: SESSION_BEST_NEEDS_APP_MESSAGE,
+          referenceError: SESSION_BEST_NEEDS_APP_KEY,
           referenceSource: kind,
         });
         return;
@@ -1063,7 +1332,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
         if (generation !== referenceGeneration) return;
         set({
           referenceLap: lap,
-          referenceError: lap ? null : SESSION_BEST_WAITING_MESSAGE,
+          referenceError: lap ? null : SESSION_BEST_WAITING_KEY,
           referenceSource: kind,
         });
       } catch (e) {
@@ -1071,7 +1340,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
         logger.warn('[LapTrace] Failed to load the session best', e);
         set({
           referenceLap: null,
-          referenceError: 'Could not load lap',
+          referenceError: 'reference.loadFailed',
           referenceSource: kind,
         });
       }
@@ -1098,7 +1367,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
         referenceGeneration++;
         set({
           referenceLap: null,
-          referenceError: IMPORTED_LAP_NEEDS_APP_MESSAGE,
+          referenceError: IMPORTED_LAP_NEEDS_APP_KEY,
           referenceSource: kind,
         });
       } else if (get().referenceSource !== 'best') {
@@ -1177,7 +1446,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
       }
       set({
         referenceLap: null,
-        referenceError: importedSlot?.missingMessage ?? null,
+        referenceError: importedSlot?.missingKey ?? null,
         referenceSource: kind,
       });
     } catch (e) {
@@ -1185,7 +1454,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
       logger.warn(`[LapTrace] Failed to load ${kind} reference lap`, e);
       set({
         referenceLap: null,
-        referenceError: importedSlot?.missingMessage ?? 'Could not load lap',
+        referenceError: importedSlot?.missingKey ?? 'reference.loadFailed',
         referenceSource: kind,
       });
     }
@@ -1201,7 +1470,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
    * to show the "nothing imported" message and the error beside it.
    */
   discardImportedLap: async (bridge, kind) => {
-    const { trackId, carPath, missingMessage } = importedLapSlots[kind];
+    const { trackId, carPath, missingKey } = importedLapSlots[kind];
     try {
       await bridge.clearLapTrace(trackId, carPath, kind);
     } catch (e) {
@@ -1212,7 +1481,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
       referenceGeneration++;
       set({
         referenceLap: null,
-        referenceError: missingMessage,
+        referenceError: missingKey,
       });
     }
     // Always, not just when this window was showing it: the lap is gone from
@@ -1246,6 +1515,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
       const adapted = stored ? adaptStoredRecord(stored, get()) : null;
       const storedLap = adapted && adapted.lapTimeSec > 0 ? adapted : null;
       optimal.seed(storedLap);
+      set({ optimalComplete: optimal.isComplete });
       const record = optimalRecord(get());
       if (!record) return;
       optimalReferenceGeneration++;
@@ -1368,6 +1638,22 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
 
   setOptimalSegments: (spans) => {
     optimal.setSegments(spans, get().trackLengthM);
+    if (get().optimalComplete !== optimal.isComplete) {
+      set({ optimalComplete: optimal.isComplete });
+    }
+  },
+
+  setCornerDetection: (options) => {
+    cornerDetection = options;
+  },
+
+  reloadDetectedCorners: async (bridge) => {
+    if (!bridge || get().trackId === null) return;
+    await loadCorners(set, get, bridge, true);
+  },
+
+  cancelDetectedCornersReload: () => {
+    cornerReads.abandoned = cornerReads.begun;
   },
 
   clearOptimalLap: async (bridge) => {
@@ -1377,6 +1663,7 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
     // A build queued at the last line must not save what was just cleared.
     optimalTaskToken++;
     optimal.restart();
+    set({ optimalComplete: false });
     if (referenceSource === 'optimal') {
       set({ referenceLap: null, referenceError: null });
     }
@@ -1395,6 +1682,11 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
     runPendingLapTraceWork();
     optimal.setSegments([], 0);
     optimal.clear();
+    knownCorners = NO_DETECTED_CORNERS;
+    cornersToShow = false;
+    cornersLoaded = false;
+    cornersSavable = false;
+    cornerReads = newCornerReads();
     promotedBest = null;
     reloadingBest = false;
     heldBest = null;
@@ -1419,6 +1711,9 @@ export const useLapTraceStore = create<LapTraceState>((set, get) => ({
       pendingBest: null,
       pendingReference: null,
       sessionBestNotice: null,
+      detectedCorners: NO_DETECTED_CORNERS.corners,
+      detectionLaps: 0,
+      optimalComplete: false,
     });
   },
 

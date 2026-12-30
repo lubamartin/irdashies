@@ -12,8 +12,9 @@ import {
   ArrowsOut,
 } from '@phosphor-icons/react';
 import { WIDGET_MAP } from '@irdashies/frontend/WidgetIndex';
-import { WIDGET_NAMES } from '@irdashies/frontend/constants/widgetNames';
+import { getWidgetName } from '@irdashies/frontend/constants/widgetNames';
 import { DashboardProvider, useDashboard } from '@irdashies/context';
+import { LanguageProvider, useT } from '@irdashies/i18n';
 import {
   defaultDashboard,
   getWidgetDefaultConfig,
@@ -30,8 +31,11 @@ import {
 } from '../components/PreviewSettingsPanel';
 import { WidgetErrorBoundary } from '../components/WidgetErrorBoundary';
 import { createPreviewDashboardBridge } from '@irdashies/domain/widgetPreview/dashboardBridge';
+import { RACE_SCENES, type RaceScene } from '../utils/raceRecording';
 import { RacePreview } from './RacePreview';
 import { RaceWidgetMenu, raceWidgetGroups } from './RaceWidgetMenu';
+import { useWidgetGroups } from '../utils/useWidgetGroups';
+import { useSiteT } from '../i18n/siteLanguage';
 import { useExpandedPreview } from '../utils/useExpandedPreview';
 import { trackSiteEvent } from '../utils/siteAnalytics';
 import {
@@ -65,6 +69,10 @@ type RaceWidget = keyof typeof raceSizes;
 
 // Portrait keeps the replay clear and offers Standings in the widget picker.
 const compactLayout = {
+  pitlanehelper: [8, 368, 214, 250],
+  fuel: [276, 368, 340, 258],
+  flag: [8, 8, 110, 130],
+  tachometer: [122, 200, 396, 50],
   standings: undefined,
   map: [446, 8, 186, 110],
   relative: [230, 368, 402, 300],
@@ -73,9 +81,24 @@ const compactLayout = {
   fastercarsfrombehind: [8, 8, 272, 106],
   slowcarahead: [190, 114, 260, 42],
   blindspotmonitor: [160, 90, 320, 180],
-} satisfies Record<RaceWidget | 'standings', number[] | undefined>;
+} satisfies Partial<Record<WidgetId, number[] | undefined>>;
 
 const widgets = defaultDashboard.widgets.map((widget) => {
+  // A pit window can extend beyond these short clips. Keep the preview
+  // focused on live tank level, range and recorded consumption.
+  if (widget.id === 'fuel')
+    return {
+      ...widget,
+      config: {
+        ...getWidgetDefaultConfig('fuel'),
+        layoutTree: {
+          id: 'race-fuel',
+          type: 'box' as const,
+          direction: 'col' as const,
+          widgets: ['fuelGauge', 'fuelGrid'],
+        },
+      },
+    };
   if (widget.id === 'radar')
     return {
       ...widget,
@@ -125,7 +148,6 @@ const AVAILABLE_WIDGETS = (Object.keys(WIDGET_MAP) as WidgetId[])
   .filter((id) => !EXCLUDED_RACE_WIDGETS.has(id))
   .map((id) => ({
     id,
-    label: WIDGET_NAMES[id],
     component: WIDGET_MAP[id] as React.ComponentType<unknown>,
   }));
 
@@ -164,6 +186,10 @@ function buildDefaultPositions(canvasW: number, canvasH: number, fit: number) {
     input,
     radar,
     standings,
+    fuel,
+    pitlanehelper,
+    flag,
+    tachometer,
     blindspotmonitor,
     fastercarsfrombehind,
     slowcarahead,
@@ -171,8 +197,21 @@ function buildDefaultPositions(canvasW: number, canvasH: number, fit: number) {
   relative.x = canvasW - relative.width - pad;
   relative.y = canvasH - relative.height;
   map.x = canvasW - map.width - pad;
+  fuel.x = canvasW - fuel.width - pad;
+  fuel.y = map.y + map.height + pad;
+  pitlanehelper.y = standings.y + standings.height + pad;
+  pitlanehelper.width = 200 * fit;
+  pitlanehelper.height = 245 * fit;
+  flag.x = standings.x + standings.width + pad;
+  tachometer.x = (canvasW - tachometer.width) / 2;
+  tachometer.y = canvasH - input.height - tachometer.height - 2 * pad;
   input.x = (canvasW - input.width) / 2;
   input.y = canvasH - input.height - pad;
+  const trace = positions.laptrace;
+  if (trace) {
+    trace.x = (canvasW - trace.width) / 2;
+    trace.y = Math.max(pad, input.y - trace.height - pad);
+  }
   radar.y = canvasH - radar.height - pad;
   standings.height = Math.min(standings.height, radar.y - 2 * pad);
   fastercarsfrombehind.x = (canvasW - fastercarsfrombehind.width) / 2;
@@ -196,15 +235,20 @@ export function LivePreview() {
       }).bridge
   );
   return (
-    <DashboardProvider bridge={bridge}>
-      <DashboardReady>
-        <PreviewEditor />
-      </DashboardReady>
-    </DashboardProvider>
+    <LanguageProvider>
+      <DashboardProvider bridge={bridge}>
+        <DashboardReady>
+          <PreviewEditor />
+        </DashboardReady>
+      </DashboardProvider>
+    </LanguageProvider>
   );
 }
 
 function PreviewEditor() {
+  const t = useSiteT();
+  const appText = useT('settings');
+  const groups = useWidgetGroups(raceWidgetGroups);
   const { expanded, toggleExpanded } = useExpandedPreview();
   const compact = useSyncExternalStore(subscribeCompact, getCompactSnapshot);
   const { currentDashboard, onDashboardUpdated, bridge } = useDashboard();
@@ -217,7 +261,24 @@ function PreviewEditor() {
       ),
     [currentDashboard]
   );
+  const [scene, setScene] = useState<RaceScene>(RACE_SCENES[0]);
   const [compactWidget, setCompactWidget] = useState('');
+  const customized = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    if (compact && compactWidget) return;
+    const suggested = new Set<string>(scene.widgets);
+    const automatic = new Set<string>(
+      RACE_SCENES.flatMap((item) => item.widgets)
+    );
+    onDashboardUpdated?.((dashboard) => ({
+      ...dashboard,
+      widgets: dashboard.widgets.map((widget) =>
+        automatic.has(widget.id) && !customized.current.has(widget.id)
+          ? { ...widget, enabled: suggested.has(widget.id) }
+          : widget
+      ),
+    }));
+  }, [scene, compact, compactWidget, onDashboardUpdated]);
   useLayoutEffect(() => {
     if (!compact || !compactWidget) return;
     return activateCompactWidget(bridge, compactWidget);
@@ -280,6 +341,7 @@ function PreviewEditor() {
 
   const toggleWidget = useCallback(
     (id: string) => {
+      customized.current.add(id);
       trackSiteEvent('widget_preview_interacted', {
         widget: id,
         source: 'race',
@@ -295,7 +357,14 @@ function PreviewEditor() {
     [onDashboardUpdated]
   );
   const reset = () => {
-    onDashboardUpdated?.(raceDashboard);
+    customized.current.clear();
+    const suggested = new Set<string>(scene.widgets);
+    onDashboardUpdated?.({
+      ...raceDashboard,
+      widgets: widgets.map((widget) =>
+        suggested.has(widget.id) ? { ...widget, enabled: true } : widget
+      ),
+    });
     setCompactWidget('');
     setEdits({});
     setSelectedWidget(null);
@@ -349,11 +418,12 @@ function PreviewEditor() {
       }
     >
       <RacePreview
+        onSceneChange={setScene}
         toolbar={
           <>
             {compact ? (
-              <label className="min-w-0 flex-1 flex items-center gap-2 text-sm text-slate-300">
-                Widget
+              <label className="order-last basis-full sm:order-none sm:basis-auto min-w-0 flex-1 flex items-center gap-2 text-sm text-slate-300">
+                {t('race.widget')}
                 <select
                   value={compactWidget}
                   onChange={(event) => {
@@ -368,9 +438,9 @@ function PreviewEditor() {
                   }}
                   className="min-w-0 flex-1 rounded-sm bg-slate-800 border border-slate-600 px-2 py-1 text-base text-white"
                 >
-                  <option value="">Race layout</option>
-                  {raceWidgetGroups.map(({ category, widgets }) => (
-                    <optgroup key={category} label={category}>
+                  <option value="">{t('race.layout')}</option>
+                  {groups.map(({ category, name: categoryName, widgets }) => (
+                    <optgroup key={category} label={categoryName}>
                       {widgets.map(({ id, name }) => (
                         <option key={id} value={id}>
                           {name}
@@ -384,7 +454,7 @@ function PreviewEditor() {
               <>
                 <div
                   role="group"
-                  aria-label="Featured widgets"
+                  aria-label={t('race.featuredWidgets.ariaLabel')}
                   className="flex flex-wrap flex-1 gap-1.5"
                 >
                   {FEATURED_WIDGETS.map((id) => (
@@ -399,7 +469,7 @@ function PreviewEditor() {
                           : 'border-slate-700 text-slate-300 hover:bg-slate-800',
                       ].join(' ')}
                     >
-                      {WIDGET_NAMES[id]}
+                      {getWidgetName(id, appText)}
                     </button>
                   ))}
                 </div>
@@ -421,21 +491,21 @@ function PreviewEditor() {
             )}
             <button
               onClick={reset}
-              aria-label="Reset preview layout"
-              title="Reset preview layout"
+              aria-label={t('race.resetLayout')}
+              title={t('race.resetLayout')}
               className="p-1.5 text-slate-400 hover:text-white"
             >
               <ArrowCounterClockwise size={18} />
             </button>
             <button
               onClick={toggleExpanded}
-              aria-label={
-                expanded ? 'Exit fullscreen preview' : 'Expand preview'
-              }
+              aria-label={t(
+                expanded ? 'race.exitFullscreen.ariaLabel' : 'race.expand'
+              )}
               aria-pressed={expanded}
-              title={
-                expanded ? 'Exit fullscreen preview (Esc)' : 'Expand preview'
-              }
+              title={t(
+                expanded ? 'race.exitFullscreen.tooltip' : 'race.expand'
+              )}
               className="p-1.5 text-slate-400 hover:text-white"
             >
               {expanded ? <ArrowsIn size={18} /> : <ArrowsOut size={18} />}
@@ -456,6 +526,12 @@ function PreviewEditor() {
           >
             {Object.entries(compactLayout).map(([id, mobile]) => {
               if (!activeWidgets.has(id) || (stacked && !mobile)) return null;
+              if (
+                stacked &&
+                ((id === 'relative' && activeWidgets.has('fuel')) ||
+                  (id === 'radar' && activeWidgets.has('pitlanehelper')))
+              )
+                return null;
               const { x, y, width, height } = positions[id];
               const [left, top, w, h] =
                 stacked && mobile ? mobile : [x, y, width, height];
@@ -467,7 +543,9 @@ function PreviewEditor() {
                   style={{ left, top, width: w, height: h }}
                 >
                   <WidgetFrame fit={stacked ? 1 : fit}>
-                    <WidgetErrorBoundary widgetName={id}>
+                    <WidgetErrorBoundary
+                      widgetName={getWidgetName(id, appText)}
+                    >
                       <PreviewWidgetContent
                         widgetId={id}
                         component={
@@ -499,7 +577,9 @@ function PreviewEditor() {
               }}
             >
               <WidgetFrame>
-                <WidgetErrorBoundary widgetName={singleWidget.label}>
+                <WidgetErrorBoundary
+                  widgetName={getWidgetName(singleWidget.id, appText)}
+                >
                   <PreviewWidgetContent
                     widgetId={singleWidget.id}
                     component={singleWidget.component}
@@ -515,7 +595,7 @@ function PreviewEditor() {
             <PreviewWidgetItem
               key={widget.id}
               widgetId={widget.id}
-              label={widget.label}
+              label={getWidgetName(widget.id, appText)}
               component={widget.component}
               position={positions[widget.id]}
               fit={fit}
