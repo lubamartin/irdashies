@@ -334,6 +334,8 @@ const SingleInputWidgetSettings = ({ widgetId }: { widgetId: string }) => {
                         <SettingProp path="steer.config.color" />
                       )}
 
+                      <SettingProp path="steer.config.rotationScale" />
+
                       {config.steer.config.style === 'custom' && (
                         <WheelImageUpload
                           key={currentProfile?.id}
