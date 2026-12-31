@@ -58,8 +58,9 @@ export const RATING_COLUMN_IDS = [
  * Per column rather than one flag per simulator, which is what this was. Both
  * sims have a rating column -- `badge` holds an iRacing licence or an LMU rank
  * pair depending on which is running -- while `iratingChange` is iRacing's
- * alone and `lmuBadge` is LMU's. A single boolean could not say that, and
- * hid LMU's ranks for as long as LMU had none to show.
+ * iRating delta and LMU's approximate DR change, and `lmuBadge` is LMU's.
+ * A single boolean could not say that, and hid LMU's ranks for as long as LMU
+ * had none to show.
  *
  * `lmuBadge` is filled from the sim's own `/rest/multiplayer/teams` payload,
  * which serves a badge for every connected driver it knows one for -- so it
@@ -70,7 +71,7 @@ export const SIMULATOR_RATING_COLUMNS: Record<
   readonly string[]
 > = {
   iracing: ['badge', 'iratingChange'],
-  lmu: ['badge', 'lmuBadge'],
+  lmu: ['badge', 'iratingChange', 'lmuBadge'],
 };
 
 /**
