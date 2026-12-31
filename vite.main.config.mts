@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import { execSync } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
-import { validPublishableKey } from './src/app/api/releaseSettings';
+import { validPublishableKey } from './src/app/api/releaseSettings.ts';
 
 const publishableKey = process.env.IRDASHIES_API_PUBLISHABLE_KEY ?? '';
 if (
