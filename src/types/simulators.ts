@@ -61,16 +61,16 @@ export const RATING_COLUMN_IDS = [
  * alone and `lmuBadge` is LMU's. A single boolean could not say that, and
  * hid LMU's ranks for as long as LMU had none to show.
  *
- * `lmuBadge` is listed under no simulator while RaceOS, its only source, is
- * switched off (src/app/lmu/raceos/enabled.ts). The LMU half of `badge` is
- * empty for the same reason, but the column stays: it still marks AI entries.
+ * `lmuBadge` is filled from the sim's own `/rest/multiplayer/teams` payload,
+ * which serves a badge for every connected driver it knows one for -- so it
+ * needs no rating service and is available on LMU always.
  */
 export const SIMULATOR_RATING_COLUMNS: Record<
   ActiveSimulator,
   readonly string[]
 > = {
   iracing: ['badge', 'iratingChange'],
-  lmu: ['badge'],
+  lmu: ['badge', 'lmuBadge'],
 };
 
 /**

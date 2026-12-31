@@ -86,6 +86,33 @@ describe('readTeamNationalities found', () => {
 });
 
 describe('readTeamNationalities', () => {
+  it('reads each driver badge, including one whose flag is empty', () => {
+    const { badges } = readTeamNationalities({
+      drivers: {
+        Flagged: { nationality: 'GB', badge: 'sr-saint' },
+        BadgeOnly: { nationality: '', badge: 'sr-clean' },
+        NoBadge: { nationality: 'FR', badge: '' },
+        NotAString: { nationality: 'FR', badge: 42 },
+      },
+    });
+
+    expect(Object.fromEntries(badges)).toEqual({
+      Flagged: 'sr-saint',
+      BadgeOnly: 'sr-clean',
+    });
+  });
+
+  it("skips the server's admin entry's badge, as it skips its flag", () => {
+    const { badges } = readTeamNationalities({
+      drivers: {
+        Admin: { roles: ['Admin'], badge: 's397' },
+        Driver: { roles: ['Driver'], badge: 'sr-saint' },
+      },
+    });
+
+    expect(Object.fromEntries(badges)).toEqual({ Driver: 'sr-saint' });
+  });
+
   it('names the drivers left without a flag, with what the sim sent', () => {
     const { found, unknown } = readTeamNationalities({
       drivers: {
