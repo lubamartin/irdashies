@@ -102,6 +102,19 @@ describe('readTeamNationalities', () => {
     });
   });
 
+  it("skips the server's literal none badge sentinel", () => {
+    // Online practice sends "badge": "none" for every driver without one.
+    const { badges } = readTeamNationalities({
+      drivers: {
+        NoBadge: { nationality: 'FR', badge: 'none' },
+        Empty: { nationality: 'DE', badge: '' },
+        Real: { nationality: 'GB', badge: 'sr-saint' },
+      },
+    });
+
+    expect(Object.fromEntries(badges)).toEqual({ Real: 'sr-saint' });
+  });
+
   it("skips the server's admin entry's badge, as it skips its flag", () => {
     const { badges } = readTeamNationalities({
       drivers: {

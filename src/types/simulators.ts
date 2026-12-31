@@ -88,14 +88,23 @@ const UNAVAILABLE_RATING_COLUMNS = RATING_COLUMN_IDS.filter((id) =>
  *
  * Only the unavailable ones when nothing has been detected yet, matching
  * simulatorHasDriverRatings below: with no sim to be incompatible with,
- * hiding anything else would be guessing.
+ * hiding anything else would be guessing. `hasLmuBadge` false also hides the
+ * LMU badge column when no displayed driver has one.
  */
 export const hiddenRatingColumns = (
-  simulator: ActiveSimulator | null | undefined
+  simulator: ActiveSimulator | null | undefined,
+  hasLmuBadge = true
 ): ReadonlySet<string> => {
-  if (!simulator) return new Set(UNAVAILABLE_RATING_COLUMNS);
-  const supported = new Set(SIMULATOR_RATING_COLUMNS[simulator]);
-  return new Set(RATING_COLUMN_IDS.filter((id) => !supported.has(id)));
+  const supported = simulator
+    ? new Set(SIMULATOR_RATING_COLUMNS[simulator])
+    : undefined;
+  const hidden = new Set(
+    supported
+      ? RATING_COLUMN_IDS.filter((id) => !supported.has(id))
+      : UNAVAILABLE_RATING_COLUMNS
+  );
+  if (!hasLmuBadge) hidden.add('lmuBadge');
+  return hidden;
 };
 
 /**

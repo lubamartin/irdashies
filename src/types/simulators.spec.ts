@@ -56,6 +56,13 @@ describe('hiddenRatingColumns', () => {
     expect([...hidden]).toEqual(['lmuBadge']);
   });
 
+  it('hides the LMU badge column when no driver has a badge', () => {
+    expect([...hiddenRatingColumns('lmu', false)]).toEqual([
+      'iratingChange',
+      'lmuBadge',
+    ]);
+  });
+
   it('hides only columns no simulator fills before one is detected', () => {
     // With no sim to be incompatible with, hiding anything else would be
     // guessing; every column is filled by at least one simulator.

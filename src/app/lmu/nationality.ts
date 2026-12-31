@@ -189,8 +189,14 @@ export function readTeamNationalities(payload: unknown): TeamNationalities {
     const record = entry as Record<string, unknown>;
     if (isAdminEntry(record)) continue;
     const badge = record.badge;
-    if (typeof badge === 'string' && badge.length > 0) {
-      badges.set(name, badge);
+    if (typeof badge === 'string') {
+      const id = badge.trim();
+      // LMU uses the literal "none" for a driver with no badge -- every
+      // driver in an online practice session carries it. Stored, it would
+      // look like a badge id the sprite sheet cannot draw.
+      if (id.length > 0 && id.toLowerCase() !== 'none') {
+        badges.set(name, id);
+      }
     }
     const raw = record.nationality;
     const code = normaliseNationality(raw);

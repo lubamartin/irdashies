@@ -610,6 +610,45 @@ describe('multiplayer-teams task', () => {
     expect(output().unchanged?.(data, settled)).toBe(true);
   });
 
+  it('keeps retained flags when only a badge changes', () => {
+    const data = createLmuRestData();
+    data.session.nationalities = { 'Jean Dupont': 'FR' };
+    const value = output().parse({
+      drivers: { 'Jean Dupont': { nationality: '', badge: 'sr-saint' } },
+    });
+
+    expect(output().unchanged?.(data, value)).toBe(false);
+    output().apply(data, value);
+    expect(data.session.nationalities).toEqual({ 'Jean Dupont': 'FR' });
+    expect(data.session.badges).toEqual({ 'Jean Dupont': 'sr-saint' });
+  });
+
+  it('detects the last badge being removed', () => {
+    const data = createLmuRestData();
+    data.session.badges = { 'Jean Dupont': 'sr-saint' };
+    const value = output().parse({
+      drivers: { 'Jean Dupont': { nationality: 'FR', badge: '' } },
+    });
+
+    expect(output().unchanged?.(data, value)).toBe(false);
+    output().apply(data, value);
+    expect(data.session.badges).toEqual({});
+  });
+
+  it('treats absent stored badges and incoming badges both empty as unchanged', () => {
+    const data = createLmuRestData();
+    const value = output().parse({
+      drivers: { 'Jean Dupont': { nationality: 'FR' } },
+    });
+
+    expect(output().unchanged?.(data, value)).toBe(false); // flags arrived
+    output().apply(data, value);
+    const again = output().parse({
+      drivers: { 'Jean Dupont': { nationality: 'FR' } },
+    });
+    expect(output().unchanged?.(data, again)).toBe(true);
+  });
+
   it('reports each driver left without a flag, with what the sim sent', () => {
     const value = output().parse({
       drivers: {

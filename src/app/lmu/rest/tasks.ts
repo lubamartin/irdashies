@@ -369,14 +369,14 @@ const nationalities: LmuRestOutput = {
     const flagsSettled =
       Object.keys(codes).length === 0 ||
       sameCodes(data.session.nationalities, codes);
-    const badgesSettled =
-      Object.keys(badges).length === 0 ||
-      sameCodes(data.session.badges, badges);
+    const badgesSettled = sameCodes(data.session.badges ?? {}, badges);
     return flagsSettled && badgesSettled;
   },
   apply: (data, value) => {
     const { codes, badges } = value as ParsedNationalities;
-    data.session.nationalities = codes;
+    if (Object.keys(codes).length > 0) {
+      data.session.nationalities = codes;
+    }
     data.session.badges = badges;
   },
   /**
