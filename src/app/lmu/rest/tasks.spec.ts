@@ -283,18 +283,32 @@ describe('sessions task', () => {
     expect(data.session.privateQualifying).toBe(true);
   });
 
-  it('reads a zero private-qualifying flag as false', () => {
+  it.each([
+    ['off', 0],
+    ['default', 2],
+  ])('does not read private qualifying at %s as private', (_, currentValue) => {
     const { data } = apply('sessions', {
       ...sessionsFixture(),
-      SESSSET_private_qual: { currentValue: 0 },
+      SESSSET_private_qual: { currentValue },
     });
 
     expect(data.session.privateQualifying).toBe(false);
   });
 
-  it('is fetched once, since session settings cannot change mid-session', () => {
+  it('counts a repeated setting as unchanged, so a burst republishes nothing', () => {
+    const { data } = apply('sessions', sessionsFixture());
+    const unchanged = (session: ReturnType<typeof createLmuRestData>) =>
+      taskById('sessions').outputs.map((output) =>
+        output.unchanged?.(session, output.parse(sessionsFixture()))
+      );
+
+    expect(unchanged(data)).toEqual([true, true]);
+    expect(unchanged(createLmuRestData())).toEqual([false, false]);
+  });
+
+  it('is fetched in a burst at each new session, not once per track', () => {
     expect(LMU_REST_TASKS.find((task) => task.id === 'sessions')?.mode).toBe(
-      'once'
+      'burst'
     );
   });
 
@@ -623,8 +637,29 @@ describe('multiplayer-teams task', () => {
     expect(data.session.badges).toEqual({ 'Jean Dupont': 'sr-saint' });
   });
 
+  it('keeps retained badges when a payload only reports flags', () => {
+    const data = createLmuRestData();
+    data.session.nationalities = { 'Jean Dupont': 'FR' };
+    data.session.badges = { 'Jean Dupont': 'sr-saint' };
+    const value = output().parse({
+      drivers: { 'Jean Dupont': { nationality: 'BE' } },
+    });
+
+    expect(output().unchanged?.(data, value)).toBe(false);
+    output().apply(data, value);
+    expect(data.session.nationalities).toEqual({ 'Jean Dupont': 'BE' });
+    expect(data.session.badges).toEqual({ 'Jean Dupont': 'sr-saint' });
+
+    const settled = output().parse({
+      drivers: { 'Jean Dupont': { nationality: 'BE' } },
+    });
+    expect(output().unchanged?.(data, settled)).toBe(true);
+  });
+
   it('detects the last badge being removed', () => {
     const data = createLmuRestData();
+    // The flag is already held, so only the badge can count as a change.
+    data.session.nationalities = { 'Jean Dupont': 'FR' };
     data.session.badges = { 'Jean Dupont': 'sr-saint' };
     const value = output().parse({
       drivers: { 'Jean Dupont': { nationality: 'FR', badge: '' } },
